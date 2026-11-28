@@ -1,9 +1,9 @@
+import crypto from 'crypto';
 import { User } from '../models/User.js';
 import { UserProfile } from '../models/UserProfile.js';
 import { FamilyPreference } from '../models/FamilyPreference.js';
 import { SavedLocation } from '../models/SavedLocation.js';
 import { Recommendation } from '../models/Recommendation.js';
-import { AirQualityMeasurement } from '../models/AirQualityMeasurement.js';
 import { Notification } from '../models/Notification.js';
 import { SupportTicket } from '../models/SupportTicket.js';
 import { Report } from '../models/Report.js';
@@ -433,7 +433,7 @@ export const listSupportTickets = asyncHandler(async (req, res) => {
 });
 
 export const createSupportTicket = asyncHandler(async (req, res) => {
-  const ticketNumber = `BW-TKT-${Math.floor(100000 + Math.random() * 900000)}`;
+  const ticketNumber = `BW-TKT-${crypto.randomInt(100000, 1000000)}`;
   const ticket = await SupportTicket.create({
     userId: req.user._id,
     ticketNumber,

@@ -4,7 +4,6 @@ import {
   Leaf,
   Menu,
   X,
-  Search,
   LayoutDashboard,
   MapPin,
   Users,

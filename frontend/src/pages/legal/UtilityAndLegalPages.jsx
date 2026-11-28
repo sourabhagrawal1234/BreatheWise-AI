@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, Megaphone, Wrench, WifiOff, AlertTriangle, Shield } from 'lucide-react';
 import { api } from '../../services/api.js';
-import { usePageTitle, PageBanner, Breadcrumbs, LoadingSkeleton } from '../../components/common/UI.jsx';
+import { usePageTitle, PageBanner, LoadingSkeleton } from '../../components/common/UI.jsx';
 import { formatTimestamp } from '../../utils/aqiHelpers.js';
 
 // PAGE 85 — Search Results (/search)

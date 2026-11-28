@@ -1,28 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity,
   Bot,
   Calculator,
   CalendarClock,
   CheckCircle2,
   Clock,
   HeartPulse,
-  Home,
-  Info,
-  Leaf,
   MapPin,
   Moon,
   RefreshCw,
-  Route,
   Send,
   ShieldAlert,
-  Sparkles,
   Sun,
   Sunrise,
   Trees,
   Users,
-  Wind,
 } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
@@ -38,9 +31,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import {
   AqiBadge,
   FreshnessBadge,
-  MeasurementStatusBadge,
   SourceLabelBadge,
-  SourceTypeBadge,
 } from '../common/UI.jsx';
 import {
   CPCB_CATEGORIES,

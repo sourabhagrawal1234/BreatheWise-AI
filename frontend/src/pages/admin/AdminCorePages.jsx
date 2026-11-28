@@ -12,6 +12,7 @@ import {
   StatusBadge,
 } from '../../components/common/UI.jsx';
 import { formatInrFromPaise, formatTimestamp } from '../../utils/aqiHelpers.js';
+import { downloadBlobFile } from '../../utils/download.js';
 
 // PAGE 65 — Admin Dashboard (/admin/dashboard)
 export function AdminDashboardPage() {
@@ -730,11 +731,7 @@ export function AdminInvoicesPage() {
   const downloadPdf = async (inv) => {
     try {
       const res = await api.get(`/invoices/${inv._id}/download`, { responseType: 'blob' });
-      const url = URL.createObjectURL(res.data);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${inv.invoiceNumber}.pdf`;
-      a.click();
+      downloadBlobFile(res.data, `${inv.invoiceNumber}.pdf`);
     } catch (err) {
       setError(getApiErrorMessage(err));
     }

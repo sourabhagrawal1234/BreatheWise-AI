@@ -23,6 +23,7 @@ import {
   StatusBadge,
 } from '../../components/common/UI.jsx';
 import { formatTimestamp } from '../../utils/aqiHelpers.js';
+import { downloadBlobFile } from '../../utils/download.js';
 
 // PAGE 35 — My Recommendations (/dashboard/recommendations)
 export function RecommendationsPage() {
@@ -396,11 +397,7 @@ export function SavedReportsPage() {
   const downloadPdf = async (id) => {
     try {
       const res = await api.get(`/reports/${id}/download`, { responseType: 'blob' });
-      const url = URL.createObjectURL(res.data);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `breathewise-report-${id}.pdf`;
-      a.click();
+      downloadBlobFile(res.data, `breathewise-report-${id}.pdf`);
     } catch (err) {
       setError(getApiErrorMessage(err));
     }

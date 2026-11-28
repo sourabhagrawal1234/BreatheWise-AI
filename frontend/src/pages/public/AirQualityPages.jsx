@@ -47,7 +47,6 @@ import {
   SourceTypeBadge,
   SourceLabelBadge,
   MeasurementStatusBadge,
-  StatusBadge,
   LoadingSkeleton,
   ErrorBanner,
   EmptyState,

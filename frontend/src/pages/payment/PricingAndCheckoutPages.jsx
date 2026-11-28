@@ -16,7 +16,6 @@ import { useToast } from '../../context/ToastContext.jsx';
 import {
   usePageTitle,
   PageBanner,
-  Breadcrumbs,
   LoadingSkeleton,
   ErrorBanner,
 } from '../../components/common/UI.jsx';

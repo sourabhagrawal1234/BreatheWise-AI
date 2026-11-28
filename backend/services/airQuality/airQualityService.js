@@ -13,9 +13,9 @@ import {
 import { fetchWeatherContext } from './openMeteoAdapter.js';
 import { isMissingUnitLabel, MISSING_UNIT_LABEL } from './unitRegistry.js';
 import { env } from '../../config/env.js';
+import { buildSafeRegExp } from '../../utils/regex.js';
 import {
   classifyCpcbAqi,
-  computeFreshness,
   computeFreshnessDetails,
   formatPollutantValue,
   resolveAqiResult,
@@ -380,7 +380,7 @@ async function executeSearchAirQuality({ city = '', state = '', provider = 'all'
         cacheProbe.$or = variants.map((c) => ({ citySlug: slugifyCity(c) }));
       }
       if (cleanState) {
-        cacheProbe.state = new RegExp(`^${cleanState.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+        cacheProbe.state = buildSafeRegExp(cleanState, { exact: true });
       }
       if (provider && provider !== 'all') {
         cacheProbe.provider = provider;
@@ -400,7 +400,7 @@ async function executeSearchAirQuality({ city = '', state = '', provider = 'all'
       const existingMatch = await MonitoringStation.countDocuments({
         isVisible: true,
         $or: [
-          { city: new RegExp(city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') },
+          { city: buildSafeRegExp(city) },
           { citySlug: slugifyCity(city) },
         ],
       });
@@ -510,7 +510,7 @@ async function executeSearchAirQuality({ city = '', state = '', provider = 'all'
 
   const stationQuery = { isVisible: true };
   if (state) {
-    stationQuery.state = new RegExp(state.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    stationQuery.state = buildSafeRegExp(state);
   }
   if (provider && provider !== 'all') {
     stationQuery.provider = provider;
@@ -534,7 +534,7 @@ async function executeSearchAirQuality({ city = '', state = '', provider = 'all'
       stations = await MonitoringStation.find({
         ...stationQuery,
         $or: cityVariants.map((c) => ({
-          city: new RegExp(c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
+          city: buildSafeRegExp(c),
         })),
       })
         .sort({ lastMeasurementAt: -1, name: 1 })
@@ -630,10 +630,10 @@ async function executeSearchAirQuality({ city = '', state = '', provider = 'all'
 export async function listSupportedCities({ search = '', state = '', provider = 'all' } = {}) {
   const match = { isVisible: true };
   if (search) {
-    match.city = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    match.city = buildSafeRegExp(search);
   }
   if (state) {
-    match.state = new RegExp(state.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    match.state = buildSafeRegExp(state);
   }
   if (provider && provider !== 'all') {
     match.provider = provider;
@@ -663,7 +663,7 @@ export async function getCityDetails(citySlug) {
   const thresholds = await getThresholds();
   const normalizedSlug = slugifyCity(citySlug);
   const stations = await MonitoringStation.find({
-    $or: [{ citySlug: normalizedSlug }, { city: new RegExp(`^${citySlug}$`, 'i') }],
+    $or: [{ citySlug: normalizedSlug }, { city: buildSafeRegExp(citySlug, { exact: true }) }],
     isVisible: true,
   }).lean();
 

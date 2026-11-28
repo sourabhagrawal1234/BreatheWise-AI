@@ -8,6 +8,7 @@ import {
   slugifyCity,
 } from './aqiRules.js';
 import { normalizePollutantCode, validateAndNormalizeUnit } from './unitRegistry.js';
+import { formatProviderHttpError } from './adapterUtils.js';
 import { sha256Hex } from '../../utils/crypto.js';
 
 const providerStats = {
@@ -74,20 +75,14 @@ function parseFiniteMetric(raw, maxLimit = 10000) {
 }
 
 function formatCpcbError(err) {
-  const status = err.response?.status;
-  if (status === 401 || status === 403) {
-    return 'data.gov.in API authentication failed (check DATA_GOV_IN_API_KEY).';
-  }
-  if (status === 404) {
-    return 'CPCB resource ID not found on data.gov.in (404).';
-  }
-  if (status === 429) {
-    return 'data.gov.in API rate limit reached (429).';
-  }
-  if (err.code === 'ECONNABORTED' || /timeout/i.test(err.message || '')) {
-    return 'data.gov.in CPCB API request timed out.';
-  }
-  return err.response?.data?.message || err.message || 'CPCB request failed';
+  return formatProviderHttpError(err, {
+    providerName: 'CPCB',
+    authMessage: 'data.gov.in API authentication failed (check DATA_GOV_IN_API_KEY).',
+    notFoundMessage: 'CPCB resource ID not found on data.gov.in (404).',
+    rateLimitMessage: 'data.gov.in API rate limit reached (429).',
+    timeoutMessage: 'data.gov.in CPCB API request timed out.',
+    fallbackMessage: 'CPCB request failed',
+  });
 }
 
 function normalizeFilterText(str) {

@@ -13,7 +13,6 @@ import {
   Activity,
   Megaphone,
   FileText,
-  Wind,
 } from 'lucide-react';
 import {
   ResponsiveContainer,

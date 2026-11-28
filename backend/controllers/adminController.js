@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { buildSafeRegExp } from '../utils/regex.js';
 import { User } from '../models/User.js';
 import { UserProfile } from '../models/UserProfile.js';
 import { Subscription } from '../models/Subscription.js';
@@ -93,7 +94,7 @@ export const listUsers = asyncHandler(async (req, res) => {
   if (role) query.role = role;
   if (status) query.status = status;
   if (search) {
-    const rx = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const rx = buildSafeRegExp(search);
     query.$or = [{ name: rx }, { email: rx }];
   }
 

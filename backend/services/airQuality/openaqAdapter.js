@@ -2,6 +2,7 @@ import axios from 'axios';
 import { env } from '../../config/env.js';
 import { computeFreshness, formatPollutantValue, resolveAqiResult, slugifyCity } from './aqiRules.js';
 import { MISSING_UNIT_LABEL, normalizePollutantCode, validateAndNormalizeUnit } from './unitRegistry.js';
+import { formatProviderHttpError } from './adapterUtils.js';
 import { sha256Hex } from '../../utils/crypto.js';
 
 const OPENAQ_BASE_URL = 'https://api.openaq.org/v3';
@@ -115,20 +116,14 @@ async function mapWithConcurrency(items, concurrency, worker) {
 }
 
 function formatOpenAqError(err) {
-  const status = err.response?.status;
-  if (status === 401 || status === 403) {
-    return 'OpenAQ API authentication failed (check OPENAQ_API_KEY)';
-  }
-  if (status === 404) {
-    return 'OpenAQ endpoint or location was not found (404).';
-  }
-  if (status === 429) {
-    return 'OpenAQ API rate limit reached (429). Please retry shortly.';
-  }
-  if (err.code === 'ECONNABORTED' || /timeout/i.test(err.message || '')) {
-    return 'OpenAQ API request timed out.';
-  }
-  return err.response?.data?.message || err.message || 'OpenAQ request failed';
+  return formatProviderHttpError(err, {
+    providerName: 'OpenAQ',
+    authMessage: 'OpenAQ API authentication failed (check OPENAQ_API_KEY)',
+    notFoundMessage: 'OpenAQ endpoint or location was not found (404).',
+    rateLimitMessage: 'OpenAQ API rate limit reached (429). Please retry shortly.',
+    timeoutMessage: 'OpenAQ API request timed out.',
+    fallbackMessage: 'OpenAQ request failed',
+  });
 }
 
 export async function fetchOpenAqLocations({

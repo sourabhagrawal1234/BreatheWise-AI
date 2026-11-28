@@ -1,4 +1,5 @@
 import { asyncHandler, AppError } from '../utils/asyncHandler.js';
+import { buildSafeRegExp } from '../utils/regex.js';
 import {
   searchAirQuality,
   listSupportedCities,
@@ -59,7 +60,7 @@ export const getCityDetailsController = asyncHandler(async (req, res) => {
   const advisories = await Advisory.find({
     reviewStatus: 'approved',
     $or: [
-      { locationScope: new RegExp(details.city, 'i') },
+      { locationScope: buildSafeRegExp(details.city) },
       { locationScope: /all|india|national/i },
     ],
   })
@@ -79,8 +80,8 @@ export const getCityDetailsController = asyncHandler(async (req, res) => {
 export const listStationsController = asyncHandler(async (req, res) => {
   const { city = '', state = '', provider = 'all', limit = 100 } = req.query;
   const query = { isVisible: true };
-  if (city) query.city = new RegExp(String(city), 'i');
-  if (state) query.state = new RegExp(String(state), 'i');
+  if (city) query.city = buildSafeRegExp(city);
+  if (state) query.state = buildSafeRegExp(state);
   if (provider !== 'all') query.provider = String(provider);
 
   const stations = await MonitoringStation.find(query)

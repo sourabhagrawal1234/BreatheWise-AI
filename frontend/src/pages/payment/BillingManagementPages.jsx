@@ -12,6 +12,7 @@ import {
   StatusBadge,
 } from '../../components/common/UI.jsx';
 import { formatInrFromPaise, formatTimestamp } from '../../utils/aqiHelpers.js';
+import { downloadBlobFile } from '../../utils/download.js';
 
 // PAGE 50 — Payment History (/dashboard/payments)
 export function PaymentHistoryPage() {
@@ -212,11 +213,7 @@ export function InvoiceDetailsPage() {
   const downloadPdf = async () => {
     try {
       const res = await api.get(`/invoices/${id}/download`, { responseType: 'blob' });
-      const url = URL.createObjectURL(res.data);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${invoice?.invoiceNumber || 'receipt'}.pdf`;
-      a.click();
+      downloadBlobFile(res.data, `${invoice?.invoiceNumber || 'receipt'}.pdf`);
     } catch (err) {
       setError(getApiErrorMessage(err));
     }

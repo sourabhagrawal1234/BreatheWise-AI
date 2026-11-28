@@ -1,12 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Bot,
   Send,
   Plus,
   Trash2,
   Copy,
   CheckSquare,
-  CalendarClock,
   Route,
   Calculator,
   Info,

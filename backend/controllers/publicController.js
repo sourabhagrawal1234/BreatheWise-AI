@@ -4,6 +4,7 @@ import { MonitoringStation } from '../models/MonitoringStation.js';
 import { Advisory } from '../models/Advisory.js';
 import { ContentPage } from '../models/ContentPage.js';
 import { asyncHandler, AppError } from '../utils/asyncHandler.js';
+import { buildSafeRegExp } from '../utils/regex.js';
 
 export const submitPublicFeedback = asyncHandler(async (req, res) => {
   const {
@@ -87,7 +88,7 @@ export const globalSearch = asyncHandler(async (req, res) => {
   if (!q) {
     return res.json({ success: true, data: { guides: PUBLIC_GUIDE_INDEX, stations: [], advisories: [] } });
   }
-  const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const rx = buildSafeRegExp(q);
 
   const [stations, advisories, contentPages] = await Promise.all([
     MonitoringStation.find({

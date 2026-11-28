@@ -1,4 +1,4 @@
-import { Order } from '../../models/Order.js';
+import crypto from 'crypto';
 import { Payment } from '../../models/Payment.js';
 import { Subscription } from '../../models/Subscription.js';
 import { Invoice } from '../../models/Invoice.js';
@@ -9,7 +9,7 @@ import { env, resolveRazorpayCredentials } from '../../config/env.js';
 
 function generateInvoiceNumber() {
   const year = new Date().getFullYear();
-  const rand = Math.floor(100000 + Math.random() * 900000);
+  const rand = crypto.randomInt(100000, 1000000);
   return `BW-${year}-${rand}`;
 }
 
