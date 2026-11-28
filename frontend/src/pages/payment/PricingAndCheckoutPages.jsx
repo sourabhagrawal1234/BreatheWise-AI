@@ -38,7 +38,6 @@ export function PricingPage() {
   usePageTitle('Pricing Plans — BreatheWise Plus');
   const { user, entitlements } = useAuth();
   const [plans, setPlans] = useState([]);
-  const [razorpay, setRazorpay] = useState({ configured: false, mode: 'test' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -47,7 +46,6 @@ export function PricingPage() {
       .get('/plans')
       .then((res) => {
         setPlans(res.data.data?.plans || []);
-        setRazorpay(res.data.data?.razorpay || { configured: false });
       })
       .catch((err) => setError(getApiErrorMessage(err)))
       .finally(() => setLoading(false));
@@ -62,42 +60,6 @@ export function PricingPage() {
         subtitle="Core air-quality information stays accessible. Premium adds optional convenience and deeper analysis."
         icon={CreditCard}
       />
-
-      {!razorpay.configured ? (
-        <div className="rounded-2xl border border-teal-200 bg-[#F4FBFB] p-4 text-xs text-slate-700">
-          <strong>Gateway Setup Needed:</strong> Configure Test (<code>rzp_test_...</code>) or Live (
-          <code>rzp_live_...</code>) Razorpay keys in <code>backend/.env</code> to enable paid plans.
-          All Free Plan features remain fully operational without payment setup.
-        </div>
-      ) : (
-        <div
-          className={`rounded-2xl border p-4 text-xs flex flex-wrap items-center justify-between gap-2 ${
-            razorpay.mode === 'live'
-              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-              : 'border-amber-200 bg-amber-50/70 text-amber-900'
-          }`}
-        >
-          <div>
-            <strong>
-              {razorpay.mode === 'live'
-                ? 'Razorpay Live Mode Active:'
-                : 'Razorpay Test Mode Active (Sandbox):'}
-            </strong>{' '}
-            {razorpay.mode === 'live'
-              ? 'Live INR payments enabled via UPI ID / QR, UPI Apps, Cards, and Netbanking.'
-              : 'Uses test credentials — pay with test UPI ID (e.g. success@razorpay) or test cards with no real money debited.'}
-          </div>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-              razorpay.mode === 'live'
-                ? 'bg-emerald-100 text-emerald-800'
-                : 'bg-amber-100 text-amber-800'
-            }`}
-          >
-            {razorpay.mode === 'live' ? 'Live Gateway' : 'Test Gateway'}
-          </span>
-        </div>
-      )}
 
       <ErrorBanner message={error} />
 
@@ -191,7 +153,6 @@ export function CheckoutPage() {
   const { addToast } = useToast();
 
   const [plan, setPlan] = useState(null);
-  const [razorpayConfig, setRazorpayConfig] = useState({ configured: false, mode: 'test' });
   const [taxRate, setTaxRate] = useState(0);
   const [couponCode, setCouponCode] = useState('');
   const [contact, setContact] = useState('');
@@ -209,7 +170,6 @@ export function CheckoutPage() {
         const list = res.data.data?.plans || [];
         const selected = list.find((p) => p.slug === planSlug) || list.find((p) => p.amountPaise > 0);
         setPlan(selected || null);
-        setRazorpayConfig(res.data.data?.razorpay || { configured: false, mode: 'test' });
         setTaxRate(res.data.data?.taxRatePercent || 0);
       })
       .catch((err) => setError(getApiErrorMessage(err)))
@@ -228,7 +188,7 @@ export function CheckoutPage() {
       return;
     }
     if (paymentMethodPref === 'upi' && trimmedUpi && !isValidUpiFormat) {
-      setError('Please enter a valid UPI ID (e.g. success@razorpay or name@okaxis).');
+      setError('Please enter a valid UPI ID (e.g. yourname@okaxis or yourname@upi).');
       return;
     }
     if (!acceptedTerms) {
@@ -318,7 +278,9 @@ export function CheckoutPage() {
       });
       rz.open();
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      const msg = getApiErrorMessage(err);
+      setError(msg);
+      addToast(msg, 'error');
       setProcessing(false);
     }
   };
@@ -399,21 +361,9 @@ export function CheckoutPage() {
 
           <div className="bw-card-accent p-5 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-bold text-sm text-[#0F2942]">3. Payment method & UPI</div>
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                  !razorpayConfig.configured
-                    ? 'bg-slate-100 text-slate-600'
-                    : razorpayConfig.mode === 'live'
-                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-800 border border-amber-200'
-                }`}
-              >
-                {!razorpayConfig.configured
-                  ? 'Gateway Not Configured'
-                  : razorpayConfig.mode === 'live'
-                    ? 'Live Mode (rzp_live)'
-                    : 'Test Mode (rzp_test)'}
+              <div className="font-bold text-sm text-[#0F2942]">3. Payment method</div>
+              <span className="rounded-full bg-[#F4FBFB] border border-teal-200 px-2.5 py-0.5 text-[11px] font-bold text-[#0F8A7B]">
+                Razorpay Secured
               </span>
             </div>
 
@@ -427,7 +377,7 @@ export function CheckoutPage() {
                     : 'border-slate-200 bg-white text-slate-600 hover:border-teal-200'
                 }`}
               >
-                <div className="font-bold">All Razorpay Methods</div>
+                <div className="font-bold">All Payment Methods</div>
                 <div className="text-[11px] text-slate-500 mt-0.5">UPI / QR, Cards, Netbanking, Wallets</div>
               </button>
               <button
@@ -441,79 +391,26 @@ export function CheckoutPage() {
               >
                 <div className="font-bold">UPI ID / VPA or QR</div>
                 <div className="text-[11px] text-slate-500 mt-0.5">
-                  {razorpayConfig.mode === 'live'
-                    ? 'Any real UPI handle or app QR'
-                    : 'Test UPI (success@razorpay) or QR'}
+                  UPI handle, UPI apps, or scan QR
                 </div>
               </button>
             </div>
 
             {paymentMethodPref === 'upi' && (
-              <div className="rounded-xl border border-teal-100 bg-[#F4FBFB] p-3.5 space-y-2.5">
-                <div>
-                  <label className="bw-label">UPI ID / VPA (optional prefill for Checkout)</label>
-                  <input
-                    type="text"
-                    value={upiId}
-                    onChange={(e) => setUpiId(e.target.value)}
-                    placeholder={
-                      razorpayConfig.mode === 'live'
-                        ? 'yourname@okaxis, yourname@ybl, 9876543210@paytm'
-                        : 'success@razorpay or any UPI VPA'
-                    }
-                    className="bw-input text-xs"
-                  />
-                </div>
-                {razorpayConfig.mode === 'test' && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="text-slate-500 font-medium">Test UPI IDs:</span>
-                    <button
-                      type="button"
-                      onClick={() => setUpiId('success@razorpay')}
-                      className="rounded-full bg-white border border-teal-200 px-2.5 py-0.5 font-mono font-semibold text-[#0F8A7B] hover:bg-teal-50"
-                    >
-                      success@razorpay
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUpiId('failure@razorpay')}
-                      className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 font-mono font-semibold text-slate-600 hover:bg-slate-50"
-                    >
-                      failure@razorpay
-                    </button>
-                    {razorpayConfig.configuredUpiId &&
-                      razorpayConfig.configuredUpiId !== 'success@razorpay' && (
-                        <button
-                          type="button"
-                          onClick={() => setUpiId(razorpayConfig.configuredUpiId)}
-                          className="rounded-full bg-white border border-teal-200 px-2.5 py-0.5 font-mono font-semibold text-[#0F8A7B] hover:bg-teal-50"
-                        >
-                          {razorpayConfig.configuredUpiId}
-                        </button>
-                      )}
-                  </div>
-                )}
-                {razorpayConfig.mode === 'live' && trimmedUpi.toLowerCase().endsWith('@razorpay') && (
-                  <p className="text-[11px] text-amber-800">
-                    Live gateway active (`rzp_live_`): `@razorpay` test VPAs only simulate in Test Mode.
-                    Use your real UPI ID or scan the UPI QR code in Razorpay Checkout.
-                  </p>
-                )}
-                {razorpayConfig.mode === 'test' &&
-                  trimmedUpi &&
-                  !trimmedUpi.toLowerCase().endsWith('@razorpay') && (
-                    <p className="text-[11px] text-[#0B7168]">
-                      Test gateway active (`rzp_test_`): no real bank debit will occur. You can also use{' '}
-                      <code>success@razorpay</code> for instant sandbox approval.
-                    </p>
-                  )}
+              <div className="rounded-xl border border-teal-100 bg-[#F4FBFB] p-3.5 space-y-2">
+                <label className="bw-label">UPI ID / VPA (optional prefill)</label>
+                <input
+                  type="text"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="yourname@okaxis, yourname@ybl, or 9876543210@paytm"
+                  className="bw-input text-xs"
+                />
               </div>
             )}
 
             <p className="text-xs text-slate-600">
-              {razorpayConfig.mode === 'live'
-                ? 'Live UPI / QR, GPay, PhonePe, Paytm, Cards, Netbanking & Wallets are processed securely by Razorpay.'
-                : 'Available methods (UPI / QR, Cards, Netbanking, Wallets) adapt automatically to the server Razorpay keys (Test or Live).'}
+              UPI / QR, GPay, PhonePe, Paytm, Cards, Netbanking & Wallets are processed securely inside Razorpay Checkout.
             </p>
             <label className="flex items-start gap-2.5 text-xs text-slate-600 pt-1">
               <input
@@ -563,6 +460,11 @@ export function CheckoutPage() {
               Secure gateway checkout · Final amount is calculated and verified by the server. No card details stored by BreatheWise.
             </span>
           </div>
+          {error && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900">
+              {error}
+            </div>
+          )}
           <button type="submit" disabled={processing} className="bw-btn-primary w-full py-3">
             {processing ? 'Processing Razorpay Checkout...' : 'Continue to secure payment →'}
           </button>

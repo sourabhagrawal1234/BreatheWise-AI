@@ -100,10 +100,7 @@ export function PaymentHistoryPage() {
                   <td className="px-4 py-3 font-mono">{p.razorpayPaymentId || '—'}</td>
                   <td className="px-4 py-3 font-semibold">{p.orderId?.planSnapshot?.name || 'Plan'}</td>
                   <td className="px-4 py-3">{formatInrFromPaise(p.amountPaise)}</td>
-                  <td className="px-4 py-3 uppercase">
-                    {p.paymentMethodType}
-                    {p.gatewayMode ? ` (${p.gatewayMode})` : ''}
-                  </td>
+                  <td className="px-4 py-3 uppercase">{p.paymentMethodType}</td>
                   <td className="px-4 py-3"><StatusBadge status={p.paymentStatus} /></td>
                   <td className="px-4 py-3">{formatTimestamp(p.createdAt)}</td>
                   <td className="px-4 py-3 space-x-2">

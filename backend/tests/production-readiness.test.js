@@ -1746,6 +1746,23 @@ describe('BreatheWise AI — Production Readiness, RBAC, Refunds, AI & Pipeline 
         .send(crossWhBody);
       assert.equal(spoofRes.status, 200);
       assert.equal(spoofRes.body.status, 'failed');
+
+      // 4. Razorpay 401 Authentication failed surfaces actionable GATEWAY_AUTH_FAILED error
+      setRazorpayClientOverride({
+        orders: {
+          create: async () => {
+            const err = { statusCode: 401, error: { description: 'Authentication failed' } };
+            throw err;
+          },
+        },
+      });
+      const authFailRes = await request(app)
+        .post('/api/payments/create-order')
+        .set('Authorization', `Bearer ${buyerToken}`)
+        .send({ planSlug: 'plus-monthly' });
+      assert.equal(authFailRes.status, 502);
+      assert.equal(authFailRes.body.error.code, 'GATEWAY_AUTH_FAILED');
+      assert.match(authFailRes.body.error.message, /Authentication failed/i);
     } finally {
       setRazorpayClientOverride(null);
       Object.assign(env, savedEnv);

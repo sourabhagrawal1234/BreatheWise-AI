@@ -138,17 +138,7 @@ export function AdminDashboardPage() {
               </div>
               <div className="flex justify-between items-center">
                 <span>Payment gateway</span>
-                <StatusBadge
-                  status={
-                    data.health.razorpay?.configured
-                      ? data.health.razorpay.mode === 'live'
-                        ? 'live_mode'
-                        : 'test_mode'
-                      : data.health.razorpayConfigured
-                        ? 'active'
-                        : 'test_setup'
-                  }
-                />
+                <StatusBadge status={data.health.razorpayConfigured ? 'active' : 'unavailable'} />
               </div>
             </div>
           </div>
@@ -584,7 +574,7 @@ export function AdminPaymentsPage() {
               <th className="px-4 py-3">Order Ref</th>
               <th className="px-4 py-3">Gateway Payment ID</th>
               <th className="px-4 py-3">Amount</th>
-              <th className="px-4 py-3">Method / Mode</th>
+              <th className="px-4 py-3">Method</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Date</th>
             </tr>
@@ -596,10 +586,7 @@ export function AdminPaymentsPage() {
                 <td className="px-4 py-3 font-mono">{p.orderId?.internalOrderId || '—'}</td>
                 <td className="px-4 py-3 font-mono">{p.razorpayPaymentId || '—'}</td>
                 <td className="px-4 py-3">{formatInrFromPaise(p.amountPaise)}</td>
-                <td className="px-4 py-3 uppercase">
-                  {p.paymentMethodType || 'razorpay'}
-                  {p.gatewayMode ? ` (${p.gatewayMode})` : ''}
-                </td>
+                <td className="px-4 py-3 uppercase">{p.paymentMethodType || 'razorpay'}</td>
                 <td className="px-4 py-3"><StatusBadge status={p.paymentStatus} /></td>
                 <td className="px-4 py-3">{formatTimestamp(p.createdAt)}</td>
               </tr>

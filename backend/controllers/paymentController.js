@@ -101,15 +101,30 @@ export const createOrder = asyncHandler(async (req, res) => {
     });
     recordRazorpayGatewayResult({ success: true, mode: activeGateway.mode });
   } catch (err) {
+    const rawDesc = err?.error?.description || err?.message || '';
+    const isAuthFailure =
+      err?.statusCode === 401 || /authentication failed/i.test(rawDesc);
+    const isNetworkFailure =
+      /reading 'status'|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network/i.test(rawDesc);
+    const friendlyMessage = isAuthFailure
+      ? `Razorpay rejected your ${activeGateway.mode} Key ID or Key Secret (Authentication failed). Copy a fresh matching key pair from Razorpay Dashboard into backend/.env and restart the server.`
+      : isNetworkFailure
+        ? 'Unable to connect to Razorpay gateway servers. Check your internet connection and try again.'
+        : rawDesc || 'Payment gateway failed to create checkout order.';
+
     recordRazorpayGatewayResult({
       success: false,
       mode: activeGateway.mode,
-      error: err?.error?.description || err.message || 'Razorpay order creation failed',
+      error: friendlyMessage,
     });
     throw new AppError(
-      err?.error?.description || err.message || 'Payment gateway failed to create checkout order.',
-      err.code === 'ECONNABORTED' || /timeout/i.test(err.message || '') ? 504 : 502,
-      'GATEWAY_ORDER_FAILED'
+      friendlyMessage,
+      err?.code === 'ECONNABORTED' || /timeout/i.test(rawDesc)
+        ? 504
+        : isAuthFailure
+          ? 502
+          : 502,
+      isAuthFailure ? 'GATEWAY_AUTH_FAILED' : 'GATEWAY_ORDER_FAILED'
     );
   }
 
