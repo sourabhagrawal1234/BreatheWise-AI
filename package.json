@@ -1,0 +1,16 @@
+{
+  "name": "breathewise-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BreatheWise AI — Full-Stack Urban Air Quality & Family Safety Assistant",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix backend start",
+    "test": "npm --prefix backend test",
+    "package:clean": "node scripts/package-clean.mjs"
+  }
+}

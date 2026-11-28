@@ -1,0 +1,23 @@
+# Dependencies (installed cleanly inside Docker via npm ci)
+node_modules
+**/node_modules
+
+# Version control & local secrets
+.git
+.gitignore
+.env
+**/.env
+.env.*
+**/.env.*
+
+# Build caches, docs, logs, archives & tests
+frontend/dist
+backend/dist
+coverage
+*.log
+*.zip
+docs
+scripts
+backend/tests
+backend/uploads/*
+!backend/uploads/.gitkeep
