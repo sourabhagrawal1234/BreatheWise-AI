@@ -363,7 +363,6 @@ async function executeSearchAirQuality({ city = '', state = '', provider = 'all'
   const syncedStationKeys = new Set();
   const liveProvidersOk = new Set();
 
-  const recentCutoff = new Date(Date.now() - RECENT_SYNC_TTL_MS);
   const cleanCity = String(city || '').trim();
   const cleanState = String(state || '').trim();
   const syncCacheKey = `${provider}:${cleanCity.toLowerCase()}:${cleanState.toLowerCase()}`;
@@ -374,7 +373,8 @@ async function executeSearchAirQuality({ city = '', state = '', provider = 'all'
     if (recentMem && Date.now() - recentMem < RECENT_SYNC_TTL_MS) {
       shouldRunLiveSync = false;
     } else {
-      const cacheProbe = { isVisible: true, lastFetchedAt: { $gte: recentCutoff } };
+      // Cached-first: return existing DB stations when present; only auto-sync when 0 matching stations exist
+      const cacheProbe = { isVisible: true };
       if (cleanCity) {
         const variants = /^new\s+delhi$/i.test(cleanCity) ? [cleanCity, 'Delhi'] : [cleanCity];
         cacheProbe.$or = variants.map((c) => ({ citySlug: slugifyCity(c) }));
@@ -384,11 +384,9 @@ async function executeSearchAirQuality({ city = '', state = '', provider = 'all'
       }
       if (provider && provider !== 'all') {
         cacheProbe.provider = provider;
-      } else if (env.nodeEnv !== 'test') {
-        cacheProbe.provider = { $in: ['cpcb', 'openaq'] };
       }
-      const hasFreshDb = await MonitoringStation.exists(cacheProbe);
-      shouldRunLiveSync = !hasFreshDb;
+      const hasCachedStation = await MonitoringStation.exists(cacheProbe);
+      shouldRunLiveSync = !hasCachedStation;
     }
   }
 

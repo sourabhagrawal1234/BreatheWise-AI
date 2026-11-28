@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bot,
@@ -53,89 +53,365 @@ import {
   EmbeddedMonitoringMap,
 } from '../../components/dashboard/EnvironmentalDashboardPanels.jsx';
 
+const DASHBOARD_CITY_STORAGE_PREFIX = 'bw_dashboard_city_v1:';
+const dashboardSnapshotCache = new Map();
+
+function isAbortError(err) {
+  return err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError';
+}
+
+function readUserCityHint(userId) {
+  if (!userId) return '';
+  try {
+    return String(sessionStorage.getItem(`${DASHBOARD_CITY_STORAGE_PREFIX}${userId}`) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function writeUserCityHint(userId, city) {
+  if (!userId) return;
+  try {
+    const clean = String(city || '').trim();
+    if (clean) {
+      sessionStorage.setItem(`${DASHBOARD_CITY_STORAGE_PREFIX}${userId}`, clean);
+    } else {
+      sessionStorage.removeItem(`${DASHBOARD_CITY_STORAGE_PREFIX}${userId}`);
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
+function getReusableDashboardSnapshot(userId) {
+  if (!userId) return null;
+  return dashboardSnapshotCache.get(userId) || null;
+}
+
+function selectPreferredStation(items = []) {
+  return items.find((i) => i.latestMeasurement?.pollutants?.length > 0) || items[0] || null;
+}
+
 // PAGE 26 — User Dashboard (/dashboard)
 export function UserDashboardPage() {
   usePageTitle('User Dashboard');
-  const { user, entitlements } = useAuth();
-  const [state, setState] = useState({
-    loading: true,
-    error: '',
-    locations: [],
-    family: null,
-    recommendations: [],
-    advisories: [],
-    airData: null,
-    history: [],
-    preferredCity: '',
+  const { user, profile: authProfile, entitlements } = useAuth();
+  const userId = String(user?.id || user?._id || '');
+  const initialSnapshot = getReusableDashboardSnapshot(userId);
+
+  const [locations, setLocations] = useState(initialSnapshot?.locations || []);
+  const [family, setFamily] = useState(initialSnapshot?.family || null);
+  const [preferredCity, setPreferredCity] = useState(initialSnapshot?.preferredCity || '');
+  const [recommendations, setRecommendations] = useState(initialSnapshot?.recommendations || []);
+  const [advisories, setAdvisories] = useState(initialSnapshot?.advisories || []);
+  const [airData, setAirData] = useState(initialSnapshot?.airData || null);
+  const [history, setHistory] = useState(initialSnapshot?.history || []);
+  const [isSessionSnapshot, setIsSessionSnapshot] = useState(Boolean(initialSnapshot?.airData));
+
+  const [summaryLoading, setSummaryLoading] = useState(!initialSnapshot);
+  const [aqiLoading, setAqiLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(!initialSnapshot?.history?.length);
+  const [recsLoading, setRecsLoading] = useState(!initialSnapshot);
+  const [advisoriesLoading, setAdvisoriesLoading] = useState(!initialSnapshot);
+
+  const [summaryError, setSummaryError] = useState('');
+  const [aqiError, setAqiError] = useState('');
+  const [metaError, setMetaError] = useState('');
+
+  const abortRef = useRef(null);
+  const specAbortRef = useRef(null);
+  const requestSeqRef = useRef(0);
+  const authPreferredCityRef = useRef(authProfile?.preferredCity || '');
+  useEffect(() => {
+    authPreferredCityRef.current = authProfile?.preferredCity || '';
+  }, [authProfile?.preferredCity]);
+  const dataRef = useRef({
+    locations: initialSnapshot?.locations || [],
+    family: initialSnapshot?.family || null,
+    preferredCity: initialSnapshot?.preferredCity || '',
+    recommendations: initialSnapshot?.recommendations || [],
+    advisories: initialSnapshot?.advisories || [],
+    airData: initialSnapshot?.airData || null,
+    history: initialSnapshot?.history || [],
+    hasSummary: Boolean(initialSnapshot),
   });
 
-  const loadDashboard = async (forceRefresh = false) => {
-    setState((s) => ({ ...s, loading: true, error: '' }));
-    try {
-      const [profileRes, locRes, recRes, advRes] = await Promise.all([
-        api.get('/profile'),
-        api.get('/locations'),
-        api.get('/recommendations'),
-        api.get('/air-quality/advisories'),
-      ]);
-      const locations = locRes.data.data?.locations || [];
-      const defaultLoc =
-        locations.find((l) => l.isDefault) ||
-        locations[0] || {
-          city: profileRes.data.data?.profile?.preferredCity || 'Delhi',
-        };
+  const persistSnapshot = useCallback(
+    (targetUserId) => {
+      if (!targetUserId || !dataRef.current.hasSummary) return;
+      dashboardSnapshotCache.set(targetUserId, {
+        locations: dataRef.current.locations,
+        family: dataRef.current.family,
+        preferredCity: dataRef.current.preferredCity,
+        recommendations: dataRef.current.recommendations,
+        advisories: dataRef.current.advisories,
+        airData: dataRef.current.airData,
+        history: dataRef.current.history,
+      });
+    },
+    []
+  );
 
-      let airData = null;
-      let history = [];
-      if (defaultLoc?.city) {
-        let aqRes = await api.get('/air-quality/search', {
-          params: { city: defaultLoc.city, refresh: String(forceRefresh) },
-        });
-        let items = aqRes.data.data?.items || [];
-        if (!forceRefresh && items.length === 0) {
-          aqRes = await api.get('/air-quality/search', {
-            params: { city: defaultLoc.city, refresh: 'true' },
-          });
-          items = aqRes.data.data?.items || [];
-        }
-        airData = items.find((i) => i.latestMeasurement?.pollutants?.length > 0) || items[0] || null;
-        if (airData?.station?.stationKey) {
-          const hRes = await api.get(
-            `/air-quality/stations/${encodeURIComponent(airData.station.stationKey)}/history`,
-            { params: { days: 2 } }
-          );
-          history = hRes.data.data?.history || [];
-        }
+  const loadDashboard = useCallback(
+    async (forceRefresh = false) => {
+      requestSeqRef.current += 1;
+      const seq = requestSeqRef.current;
+
+      abortRef.current?.abort();
+      specAbortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const { signal } = controller;
+
+      setSummaryError('');
+      setAqiError('');
+      setMetaError('');
+      if (!dataRef.current.hasSummary) {
+        setSummaryLoading(true);
+      }
+      setAqiLoading(true);
+      if (dataRef.current.history.length === 0) {
+        setHistoryLoading(true);
+      }
+      if (!dataRef.current.recommendations.length && !forceRefresh) {
+        setRecsLoading(true);
+      }
+      if (!dataRef.current.advisories.length && !forceRefresh) {
+        setAdvisoriesLoading(true);
       }
 
-      setState({
-        loading: false,
-        error: '',
-        locations,
-        family: profileRes.data.data?.familyPreferences || null,
-        recommendations: recRes.data.data?.recommendations || [],
-        advisories: advRes.data.data?.advisories || [],
-        airData,
-        history,
-        preferredCity: defaultLoc?.city || '',
-      });
-    } catch (err) {
-      setState((s) => ({ ...s, loading: false, error: getApiErrorMessage(err) }));
-    }
-  };
+      // Independent non-blocking recommendations fetch
+      api
+        .get('/recommendations', { signal })
+        .then((recRes) => {
+          if (signal.aborted || seq !== requestSeqRef.current) return;
+          const recs = recRes.data.data?.recommendations || [];
+          dataRef.current.recommendations = recs;
+          setRecommendations(recs);
+          setRecsLoading(false);
+          persistSnapshot(userId);
+        })
+        .catch((err) => {
+          if (isAbortError(err) || seq !== requestSeqRef.current) return;
+          setRecsLoading(false);
+          setMetaError((prev) => prev || getApiErrorMessage(err));
+        });
+
+      // Independent non-blocking advisories fetch
+      api
+        .get('/air-quality/advisories', { signal })
+        .then((advRes) => {
+          if (signal.aborted || seq !== requestSeqRef.current) return;
+          const advs = advRes.data.data?.advisories || [];
+          dataRef.current.advisories = advs;
+          setAdvisories(advs);
+          setAdvisoriesLoading(false);
+          persistSnapshot(userId);
+        })
+        .catch((err) => {
+          if (isAbortError(err) || seq !== requestSeqRef.current) return;
+          setAdvisoriesLoading(false);
+          setMetaError((prev) => prev || getApiErrorMessage(err));
+        });
+
+      // Only launch parallel AQI lookup if we have a confirmed user-scoped hint (never guess an unverified city)
+      const hintedCity = String(
+        dataRef.current.preferredCity || authPreferredCityRef.current || readUserCityHint(userId) || ''
+      ).trim();
+      let specController = null;
+      let specPromise = null;
+      if (hintedCity) {
+        specController = new AbortController();
+        specAbortRef.current = specController;
+        const onParentAbort = () => specController.abort();
+        signal.addEventListener('abort', onParentAbort, { once: true });
+        specPromise = api
+          .get('/air-quality/search', {
+            params: { city: hintedCity, refresh: String(forceRefresh) },
+            signal: specController.signal,
+          })
+          .then((res) => ({ res }))
+          .catch((err) => ({ err }))
+          .finally(() => {
+            signal.removeEventListener('abort', onParentAbort);
+          });
+      }
+
+      let resolvedCity = '';
+      try {
+        const [profileRes, locRes] = await Promise.all([
+          api.get('/profile', { signal }),
+          api.get('/locations', { signal }),
+        ]);
+        if (signal.aborted || seq !== requestSeqRef.current) return;
+
+        const locs = locRes.data.data?.locations || [];
+        const fam = profileRes.data.data?.familyPreferences || null;
+        const defaultLoc =
+          locs.find((l) => l.isDefault) ||
+          locs[0] || {
+            city: profileRes.data.data?.profile?.preferredCity || 'Delhi',
+          };
+        resolvedCity = String(defaultLoc?.city || '').trim();
+        const prevCity = dataRef.current.preferredCity;
+
+        dataRef.current.locations = locs;
+        dataRef.current.family = fam;
+        dataRef.current.preferredCity = resolvedCity;
+        dataRef.current.hasSummary = true;
+        writeUserCityHint(userId, resolvedCity);
+
+        setLocations(locs);
+        setFamily(fam);
+        setPreferredCity(resolvedCity);
+        setSummaryLoading(false);
+
+        if (prevCity && resolvedCity && prevCity.toLowerCase() !== resolvedCity.toLowerCase()) {
+          dataRef.current.airData = null;
+          dataRef.current.history = [];
+          setAirData(null);
+          setIsSessionSnapshot(false);
+          setHistory([]);
+          setHistoryLoading(Boolean(resolvedCity));
+        }
+        persistSnapshot(userId);
+      } catch (err) {
+        specController?.abort();
+        if (isAbortError(err) || seq !== requestSeqRef.current) return;
+        setSummaryLoading(false);
+        setAqiLoading(false);
+        setHistoryLoading(false);
+        setSummaryError(getApiErrorMessage(err));
+        return;
+      }
+
+      if (!resolvedCity) {
+        specController?.abort();
+        dataRef.current.airData = null;
+        dataRef.current.history = [];
+        setAirData(null);
+        setIsSessionSnapshot(false);
+        setHistory([]);
+        setAqiLoading(false);
+        setHistoryLoading(false);
+        persistSnapshot(userId);
+        return;
+      }
+
+      let nextAirData = null;
+      try {
+        let aqRes;
+        if (specPromise && hintedCity.toLowerCase() === resolvedCity.toLowerCase()) {
+          const specResult = await specPromise;
+          if (specResult.err) throw specResult.err;
+          aqRes = specResult.res;
+        } else {
+          specController?.abort();
+          aqRes = await api.get('/air-quality/search', {
+            params: { city: resolvedCity, refresh: String(forceRefresh) },
+            signal,
+          });
+        }
+        if (signal.aborted || seq !== requestSeqRef.current) return;
+
+        let items = aqRes.data.data?.items || [];
+        const searchMode = aqRes.data.data?.syncMetadata?.mode;
+        if (!forceRefresh && items.length === 0 && searchMode === 'cached_lookup') {
+          const retryRes = await api.get('/air-quality/search', {
+            params: { city: resolvedCity, refresh: 'true' },
+            signal,
+          });
+          if (signal.aborted || seq !== requestSeqRef.current) return;
+          items = retryRes.data.data?.items || [];
+        }
+
+        nextAirData = selectPreferredStation(items);
+        const prevStationKey = dataRef.current.airData?.station?.stationKey || '';
+        const nextStationKey = nextAirData?.station?.stationKey || '';
+
+        dataRef.current.airData = nextAirData;
+        setAirData(nextAirData);
+        setIsSessionSnapshot(false);
+        setAqiLoading(false);
+        persistSnapshot(userId);
+
+        if (!nextStationKey) {
+          dataRef.current.history = [];
+          setHistory([]);
+          setHistoryLoading(false);
+          persistSnapshot(userId);
+          return;
+        }
+
+        if (prevStationKey !== nextStationKey || dataRef.current.history.length === 0) {
+          if (prevStationKey !== nextStationKey) {
+            dataRef.current.history = [];
+            setHistory([]);
+          }
+          setHistoryLoading(true);
+        }
+
+        const hRes = await api.get(
+          `/air-quality/stations/${encodeURIComponent(nextStationKey)}/history`,
+          { params: { days: 2 }, signal }
+        );
+        if (signal.aborted || seq !== requestSeqRef.current) return;
+        const nextHistory = hRes.data.data?.history || [];
+        dataRef.current.history = nextHistory;
+        setHistory(nextHistory);
+        setHistoryLoading(false);
+        persistSnapshot(userId);
+      } catch (err) {
+        if (isAbortError(err) || seq !== requestSeqRef.current) return;
+        setAqiLoading(false);
+        setHistoryLoading(false);
+        setAqiError(getApiErrorMessage(err));
+      }
+    },
+    [persistSnapshot, userId]
+  );
 
   useEffect(() => {
+    const reusable = getReusableDashboardSnapshot(userId);
+    dataRef.current = {
+      locations: reusable?.locations || [],
+      family: reusable?.family || null,
+      preferredCity: reusable?.preferredCity || '',
+      recommendations: reusable?.recommendations || [],
+      advisories: reusable?.advisories || [],
+      airData: reusable?.airData || null,
+      history: reusable?.history || [],
+      hasSummary: Boolean(reusable),
+    };
+    setLocations(reusable?.locations || []);
+    setFamily(reusable?.family || null);
+    setPreferredCity(reusable?.preferredCity || '');
+    setRecommendations(reusable?.recommendations || []);
+    setAdvisories(reusable?.advisories || []);
+    setAirData(reusable?.airData || null);
+    setIsSessionSnapshot(Boolean(reusable?.airData));
+    setHistory(reusable?.history || []);
+    setSummaryLoading(!reusable);
+    setHistoryLoading(!reusable?.history?.length);
+    setRecsLoading(!reusable);
+    setAdvisoriesLoading(!reusable);
+
     loadDashboard(false);
-  }, []);
+    return () => {
+      abortRef.current?.abort();
+      specAbortRef.current?.abort();
+    };
+  }, [loadDashboard, userId]);
 
-  if (state.loading) return <LoadingSkeleton rows={4} />;
+  if (summaryLoading) return <LoadingSkeleton rows={4} />;
 
-  const latest = state.airData?.latestMeasurement;
-  const station = state.airData?.station;
+  const latest = airData?.latestMeasurement;
+  const station = airData?.station;
   const latestAqi = latest?.officialAqi ?? latest?.aqiResult?.aqiValue ?? null;
   const hasOfficialAqi = latest?.officialAqi !== null && latest?.officialAqi !== undefined;
+  const combinedError = summaryError || aqiError || metaError;
 
-  const chartData = state.history.map((h) => ({
+  const chartData = history.map((h) => ({
     time: new Date(h.measurementTime).toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit',
@@ -161,47 +437,71 @@ export function UserDashboardPage() {
           </span>
           <button
             type="button"
-            disabled={state.loading}
+            disabled={aqiLoading || summaryLoading}
             onClick={() => loadDashboard(true)}
             className="bw-btn-secondary py-1.5 px-3.5 text-xs"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${state.loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${aqiLoading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
         </div>
       </div>
 
-      <ErrorBanner message={state.error} onRetry={() => loadDashboard(true)} />
+      <ErrorBanner message={combinedError} onRetry={() => loadDashboard(true)} />
 
       <PortalWelcomeBanner
         eyebrow="YOUR DAILY OVERVIEW"
         title={`Good day, ${user?.name || 'Member'}`}
         subtitle="Here's what's happening with the air around your saved location."
         rightBadge="YOUR LOCATION"
-        rightTitle={state.preferredCity || 'No saved location'}
+        rightTitle={preferredCity || 'No saved location'}
         rightSubtitle={
           station
             ? `${station.provider.toUpperCase()} · ${latest?.freshness || 'Unavailable'} · ${
-                state.airData?.dataOrigin === 'live_api' ? 'Live Sync' : 'Cached DB'
+                isSessionSnapshot
+                  ? 'Session Snapshot'
+                  : airData?.dataOrigin === 'live_api'
+                    ? 'Live Sync'
+                    : 'Cached DB'
               }`
-            : 'Add a saved location'
+            : aqiLoading
+              ? 'Loading station readings...'
+              : 'Add a saved location'
         }
       />
 
       <div className="grid lg:grid-cols-12 gap-5 items-stretch">
         <div className="lg:col-span-8">
-          <HeroAqiBannerPanel
-            entry={state.airData}
-            loading={state.loading}
-            onRefresh={() => loadDashboard(true)}
-          />
+          {aqiLoading && !airData ? (
+            <div className="bw-card h-full p-5 sm:p-6">
+              <LoadingSkeleton rows={3} />
+            </div>
+          ) : (
+            <HeroAqiBannerPanel
+              entry={airData}
+              loading={aqiLoading}
+              onRefresh={() => loadDashboard(true)}
+            />
+          )}
         </div>
         <div className="lg:col-span-4">
-          <ExposureImpactAnalysisCard entry={state.airData} familyPref={state.family} />
+          {aqiLoading && !airData ? (
+            <div className="bw-card h-full p-5">
+              <LoadingSkeleton rows={3} />
+            </div>
+          ) : (
+            <ExposureImpactAnalysisCard entry={airData} familyPref={family} />
+          )}
         </div>
       </div>
 
-      <PriorityPollutantCards entry={state.airData} />
+      {aqiLoading && !airData ? (
+        <div className="bw-card p-5">
+          <LoadingSkeleton rows={2} />
+        </div>
+      ) : (
+        <PriorityPollutantCards entry={airData} />
+      )}
 
       {/* 4 KPI Stat Tiles */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -212,24 +512,30 @@ export function UserDashboardPage() {
               icon={Activity}
               iconBg="bg-emerald-50 text-[#064E3B]"
               topNote={
-                hasOfficialAqi
-                  ? `Official CPCB · ${latest.aqiCategory}`
-                  : latestAqi !== null
-                    ? `Calculated Indian AQI (${latest?.aqiResult?.aqiCategory || ''})`
-                    : 'Official AQI unavailable'
+                aqiLoading && !airData
+                  ? 'Fetching live/cached station...'
+                  : hasOfficialAqi
+                    ? `Official CPCB · ${latest.aqiCategory}`
+                    : latestAqi !== null
+                      ? `Calculated Indian AQI (${latest?.aqiResult?.aqiCategory || ''})`
+                      : 'Official AQI unavailable'
               }
               value={
-                latestAqi ??
-                (pm25Tile ? formatConcentration(pm25Tile.avg ?? pm25Tile.value) : 'Unavailable')
+                aqiLoading && !airData
+                  ? '...'
+                  : latestAqi ??
+                    (pm25Tile ? formatConcentration(pm25Tile.avg ?? pm25Tile.value) : 'Unavailable')
               }
               label={
-                hasOfficialAqi
-                  ? 'Latest official CPCB AQI'
-                  : latestAqi !== null
-                    ? 'Calculated Indian AQI (CPCB methodology)'
-                    : pm25Tile
-                      ? `${pm25Tile.pollutant} Reading · Official AQI unavailable`
-                      : 'Official AQI unavailable'
+                aqiLoading && !airData
+                  ? 'Loading latest reading'
+                  : hasOfficialAqi
+                    ? 'Latest official CPCB AQI'
+                    : latestAqi !== null
+                      ? 'Calculated Indian AQI (CPCB methodology)'
+                      : pm25Tile
+                        ? `${pm25Tile.pollutant} Reading · Official AQI unavailable`
+                        : 'Official AQI unavailable'
               }
             />
           );
@@ -237,22 +543,22 @@ export function UserDashboardPage() {
         <StatTile
           icon={MapPin}
           iconBg="bg-teal-50 text-[#0F8A7B]"
-          topNote={state.locations.map((l) => l.city).slice(0, 2).join(' · ') || 'None'}
-          value={state.locations.length}
+          topNote={locations.map((l) => l.city).slice(0, 2).join(' · ') || 'None'}
+          value={locations.length}
           label="Saved locations"
         />
         <StatTile
           icon={Megaphone}
           iconBg="bg-amber-50 text-amber-600"
           topNote="Review relevance"
-          value={state.advisories.length}
+          value={advisoriesLoading ? '...' : advisories.length}
           label="Active advisories"
         />
         <StatTile
           icon={Sparkles}
           iconBg="bg-emerald-50 text-emerald-700"
           topNote="Recent activity"
-          value={state.recommendations.length}
+          value={recsLoading ? '...' : recommendations.length}
           label="Saved recommendations"
         />
       </div>
@@ -266,7 +572,9 @@ export function UserDashboardPage() {
               View air quality →
             </Link>
           </div>
-          {chartData.length > 1 ? (
+          {(aqiLoading && !airData) || (historyLoading && chartData.length === 0) ? (
+            <LoadingSkeleton rows={2} />
+          ) : chartData.length > 1 ? (
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={chartData}>
@@ -293,7 +601,7 @@ export function UserDashboardPage() {
             </div>
           ) : (
             <p className="text-xs text-slate-500 py-10 text-center">
-              Trend points appear as readings accumulate for {state.preferredCity || 'your location'}.
+              Trend points appear as readings accumulate for {preferredCity || 'your location'}.
             </p>
           )}
         </div>
@@ -311,12 +619,12 @@ export function UserDashboardPage() {
               <div className="rounded-xl bg-[#F4F9F7] border border-emerald-100 p-3 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div className="font-bold text-[#06382B]">Check local conditions first</div>
-                  {state.airData && <FreshnessBadge freshness={latest?.freshness} />}
+                  {airData && <FreshnessBadge freshness={latest?.freshness} />}
                 </div>
-                {state.airData && (
+                {airData && (
                   <div className="flex flex-wrap gap-1.5">
-                    <SourceLabelBadge entry={state.airData} />
-                    <SourceTypeBadge entry={state.airData} />
+                    <SourceLabelBadge entry={airData} />
+                    <SourceTypeBadge entry={airData} />
                   </div>
                 )}
                 <p className="text-slate-600 mt-0.5 tabular-nums">
@@ -327,8 +635,8 @@ export function UserDashboardPage() {
               <div className="rounded-xl bg-[#F4F9F7] border border-emerald-100 p-3">
                 <div className="font-bold text-[#06382B]">Family safety profile</div>
                 <p className="text-slate-600 mt-0.5">
-                  Household size {state.family?.householdSize || 1} ·{' '}
-                  {state.family?.childrenPresent ? 'Children precautions active' : 'Standard profile'}
+                  Household size {family?.householdSize || 1} ·{' '}
+                  {family?.childrenPresent ? 'Children precautions active' : 'Standard profile'}
                 </p>
               </div>
             </div>
@@ -369,11 +677,11 @@ export function UserDashboardPage() {
             Manage locations →
           </Link>
         </div>
-        {state.locations.length === 0 ? (
+        {locations.length === 0 ? (
           <p className="text-xs text-slate-500">No saved locations yet.</p>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {state.locations.map((loc) => (
+            {locations.map((loc) => (
               <Link
                 key={loc._id}
                 to={`/air-quality?city=${encodeURIComponent(loc.city)}`}
