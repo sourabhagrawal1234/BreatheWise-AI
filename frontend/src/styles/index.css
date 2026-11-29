@@ -48,7 +48,7 @@
   }
 }
 
-.leaflet-container {
+#root .leaflet-container {
   font-family: 'Inter', system-ui, sans-serif;
   z-index: 10;
 }

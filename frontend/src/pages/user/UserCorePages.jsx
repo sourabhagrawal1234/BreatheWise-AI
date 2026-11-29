@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bot,
@@ -14,15 +14,8 @@ import {
   Megaphone,
   FileText,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from 'recharts';
+
+const Pm25AreaTrendChart = lazy(() => import('../../components/charts/Pm25AreaTrendChart.jsx'));
 import { api, getApiErrorMessage } from '../../services/api.js';
 import { LocationAutocomplete } from '../../components/common/LocationAutocomplete.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -575,30 +568,9 @@ export function UserDashboardPage() {
           {(aqiLoading && !airData) || (historyLoading && chartData.length === 0) ? (
             <LoadingSkeleton rows={2} />
           ) : chartData.length > 1 ? (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="dashTealGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#064E3B" stopOpacity={0.32} />
-                      <stop offset="95%" stopColor="#0F8A7B" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis dataKey="time" tick={{ fontSize: 10 }} />
-                  <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip />
-                  <Area
-                    type="monotone"
-                    dataKey="pm25"
-                    name="PM2.5 (µg/m³)"
-                    stroke="#064E3B"
-                    strokeWidth={2.5}
-                    fill="url(#dashTealGrad)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <Suspense fallback={<LoadingSkeleton rows={2} />}>
+              <Pm25AreaTrendChart data={chartData} gradientId="dashTealGrad" heightClass="h-56" />
+            </Suspense>
           ) : (
             <p className="text-xs text-slate-500 py-10 text-center">
               Trend points appear as readings accumulate for {preferredCity || 'your location'}.

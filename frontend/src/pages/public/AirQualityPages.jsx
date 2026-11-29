@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   RefreshCw,
@@ -14,19 +14,6 @@ import {
   Building2,
   Map as MapIcon,
 } from 'lucide-react';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
-import L from 'leaflet';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from 'recharts';
 import { api, getApiErrorMessage } from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { LocationAutocomplete } from '../../components/common/LocationAutocomplete.jsx';
@@ -59,12 +46,9 @@ import {
   getSourceTypeDetails,
 } from '../../utils/aqiHelpers.js';
 
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
+const Pm25AreaTrendChart = lazy(() => import('../../components/charts/Pm25AreaTrendChart.jsx'));
+const AirQualityNetworkMap = lazy(() => import('../../components/maps/AirQualityNetworkMap.jsx'));
+const StationHistoryLineChart = lazy(() => import('../../components/charts/StationHistoryLineChart.jsx'));
 
 const QUICK_CITIES = ['Bhopal', 'Indore', 'Gwalior', 'Delhi', 'Mumbai', 'Bengaluru'];
 
@@ -704,30 +688,9 @@ export function LiveAirQualityPage() {
                   </span>
                 </div>
                 {trendData.length > 1 ? (
-                  <div className="h-48 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={trendData}>
-                        <defs>
-                          <linearGradient id="bwTealGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#064E3B" stopOpacity={0.32} />
-                            <stop offset="95%" stopColor="#0F8A7B" stopOpacity={0.02} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                        <XAxis dataKey="time" tick={{ fontSize: 10 }} />
-                        <YAxis tick={{ fontSize: 10 }} />
-                        <Tooltip />
-                        <Area
-                          type="monotone"
-                          dataKey="pm25"
-                          name="PM2.5 (µg/m³)"
-                          stroke="#064E3B"
-                          strokeWidth={2.5}
-                          fill="url(#bwTealGrad)"
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <Suspense fallback={<LoadingSkeleton rows={2} />}>
+                    <Pm25AreaTrendChart data={trendData} gradientId="bwTealGrad" heightClass="h-48" />
+                  </Suspense>
                 ) : (
                   <p className="text-xs text-slate-500 py-8 text-center">
                     Time-series points build as repeated readings or hourly slots are recorded.
@@ -1821,48 +1784,9 @@ export function AirQualityMapPage() {
             <span>{loading ? 'Refreshing...' : `${stations.length} stations`}</span>
           </div>
           <div className="h-[340px] sm:h-[440px] lg:h-[520px] w-full relative">
-            <MapContainer
-              key={`${center[0]}-${center[1]}-${zoom}`}
-              center={center}
-              zoom={zoom}
-              className="h-full w-full"
-            >
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
-              {stations.map(({ station, latestMeasurement }) => (
-                <Marker
-                  key={station.stationKey}
-                  position={[station.coordinates.latitude, station.coordinates.longitude]}
-                >
-                  <Popup>
-                    <div className="space-y-1.5 text-xs min-w-[190px]">
-                      <div className="font-bold text-slate-900">{station.name}</div>
-                      <div className="text-slate-600">
-                        {station.city} · {station.provider.toUpperCase()}
-                      </div>
-                      <div>
-                        <AqiBadge
-                          aqi={latestMeasurement?.officialAqi}
-                          category={latestMeasurement?.aqiCategory}
-                          aqiResult={latestMeasurement?.aqiResult}
-                        />
-                      </div>
-                      <div className="text-slate-500">
-                        {formatTimestamp(latestMeasurement?.measurementTime)}
-                      </div>
-                      <Link
-                        to={`/stations/${encodeURIComponent(station.stationKey)}`}
-                        className="inline-block font-semibold text-[#0F8A7B] hover:underline pt-1"
-                      >
-                        Station Details →
-                      </Link>
-                    </div>
-                  </Popup>
-                </Marker>
-              ))}
-            </MapContainer>
+            <Suspense fallback={<div className="p-6"><LoadingSkeleton rows={3} /></div>}>
+              <AirQualityNetworkMap center={center} zoom={zoom} stations={stations} />
+            </Suspense>
           </div>
         </div>
       </div>
@@ -1994,18 +1918,9 @@ export function StationDetailsPage() {
           <div className="bw-card-accent p-6">
             <h2 className="text-base font-bold text-[#0F2942] mb-4">Recent Available Observations</h2>
             {chartData.length > 0 ? (
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="time" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Line type="monotone" dataKey="aqi" name="Official AQI" stroke="#0F8A7B" strokeWidth={2.5} />
-                    <Line type="monotone" dataKey="pm25" name="PM2.5 (µg/m³)" stroke="#F97316" strokeWidth={2.5} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+              <Suspense fallback={<LoadingSkeleton rows={2} />}>
+                <StationHistoryLineChart data={chartData} />
+              </Suspense>
             ) : (
               <p className="text-sm text-slate-500">
                 Historical time-series observations are not yet available for this station.

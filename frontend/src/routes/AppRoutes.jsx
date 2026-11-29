@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
@@ -11,128 +11,167 @@ import {
 } from '../layouts/Layouts.jsx';
 import { LoadingSkeleton } from '../components/common/UI.jsx';
 
-import { HomePage } from '../pages/public/HomePage.jsx';
-import {
-  LiveAirQualityPage,
-  CityExplorerPage,
-  CityDetailsPage,
-  AirQualityMapPage,
-  StationDetailsPage,
-} from '../pages/public/AirQualityPages.jsx';
-import {
-  PollutantGuidePage,
-  AqiCategoriesPage,
-  IndoorAirGuidePage,
-  HealthyLivingPage,
-  SustainableLivingPage,
-  HowItWorksPage,
-  AboutPage,
-  DataSourcesPage,
-  FaqPage,
-} from '../pages/public/GuidePages.jsx';
-import {
-  ContactPage,
-  ReportIssuePage,
-  FeedbackPage,
-} from '../pages/public/CommunityPages.jsx';
-import {
-  RegisterPage,
-  LoginPage,
-  ForgotPasswordPage,
-  ResetPasswordPage,
-  VerifyEmailPage,
-  ForbiddenPage,
-  AccountDisabledPage,
-} from '../pages/auth/AuthPages.jsx';
-import {
-  UserDashboardPage,
-  MyAirQualityPage,
-  MyLocationsPage,
-  FamilyProfilePage,
-} from '../pages/user/UserCorePages.jsx';
-import {
-  AiAssistantPage,
-  DailyRoutinePage,
-  IndoorAssistantPage,
-  TravelPlannerPage,
-  ImpactCalculatorPage,
-} from '../pages/user/UserAssistantAndPlanners.jsx';
-import {
-  RecommendationsPage,
-  HistoricalAnalyticsPage,
-  SavedReportsPage,
-  NotificationsPage,
-  NotificationSettingsPage,
-  ProfilePage,
-  SecuritySettingsPage,
-  PrivacySettingsPage,
-  SupportPage,
-} from '../pages/user/UserAnalyticsAndAccount.jsx';
-import {
-  PricingPage,
-  CheckoutPage,
-  PaymentProcessingPage,
-  PaymentSuccessPage,
-  PaymentFailedPage,
-  PaymentPendingPage,
-  PaymentSupportPage,
-} from '../pages/payment/PricingAndCheckoutPages.jsx';
-import {
-  PaymentHistoryPage,
-  SubscriptionManagementPage,
-  InvoiceDetailsPage,
-  RefundRequestPage,
-  RefundStatusPage,
-  CancelSubscriptionPage,
-} from '../pages/payment/BillingManagementPages.jsx';
-import {
-  StaffDashboardPage,
-  StaffProvidersPage,
-  StaffStationIssuesPage,
-  StaffAdvisoriesPage,
-  StaffFeedbackPage,
-  StaffContentPage,
-  StaffProfilePage,
-  StaffActivityPage,
-} from '../pages/staff/StaffPages.jsx';
-import {
-  AdminDashboardPage,
-  AdminUsersPage,
-  AdminUserDetailsPage,
-  AdminStaffPage,
-  AdminRolesPage,
-  AdminSubscriptionsPage,
-  AdminPlansPage,
-  AdminPaymentsPage,
-  AdminRefundsPage,
-  AdminInvoicesPage,
-} from '../pages/admin/AdminCorePages.jsx';
-import {
-  AdminCouponsPage,
-  AdminProvidersPage,
-  AdminStationsPage,
-  AdminAdvisoriesPage,
-  AdminFeedbackPage,
-  AdminReportsPage,
-  AdminAuditLogsPage,
-  AdminSettingsPage,
-  AdminProfilePage,
-  AdminMaintenancePage,
-} from '../pages/admin/AdminPlatformPages.jsx';
-import {
-  SearchPage,
-  PublicNotificationsPage,
-  PrivacyPolicyPage,
-  TermsPage,
-  RefundPolicyPage,
-  CookiePolicyPage,
-  DisclaimerPage,
-  AccessibilityPage,
-  NotFoundPage,
-  ServerErrorPage,
-  MaintenancePage,
-  OfflinePage,
-} from '../pages/legal/UtilityAndLegalPages.jsx';
+function PageSuspenseFallback() {
+  return (
+    <div
+      className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <LoadingSkeleton rows={4} />
+    </div>
+  );
+}
+
+/**
+ * Wrap a named page export in React.lazy and Suspense while keeping the layout mounted.
+ */
+function lazyNamed(loader, exportName) {
+  const LazyComponent = lazy(() =>
+    loader().then((module) => {
+      const Component = module?.[exportName];
+      if (!Component) {
+        throw new Error(`Lazy route module did not export "${exportName}".`);
+      }
+      return { default: Component };
+    })
+  );
+
+  function LazyRoutePage(props) {
+    return (
+      <Suspense fallback={<PageSuspenseFallback />}>
+        <LazyComponent {...props} />
+      </Suspense>
+    );
+  }
+
+  LazyRoutePage.displayName = `Lazy(${exportName})`;
+  return LazyRoutePage;
+}
+
+const loadHomePage = () => import('../pages/public/HomePage.jsx');
+const HomePage = lazyNamed(loadHomePage, 'HomePage');
+
+const loadAirQualityPages = () => import('../pages/public/AirQualityPages.jsx');
+const LiveAirQualityPage = lazyNamed(loadAirQualityPages, 'LiveAirQualityPage');
+const CityExplorerPage = lazyNamed(loadAirQualityPages, 'CityExplorerPage');
+const CityDetailsPage = lazyNamed(loadAirQualityPages, 'CityDetailsPage');
+const AirQualityMapPage = lazyNamed(loadAirQualityPages, 'AirQualityMapPage');
+const StationDetailsPage = lazyNamed(loadAirQualityPages, 'StationDetailsPage');
+
+const loadGuidePages = () => import('../pages/public/GuidePages.jsx');
+const PollutantGuidePage = lazyNamed(loadGuidePages, 'PollutantGuidePage');
+const AqiCategoriesPage = lazyNamed(loadGuidePages, 'AqiCategoriesPage');
+const IndoorAirGuidePage = lazyNamed(loadGuidePages, 'IndoorAirGuidePage');
+const HealthyLivingPage = lazyNamed(loadGuidePages, 'HealthyLivingPage');
+const SustainableLivingPage = lazyNamed(loadGuidePages, 'SustainableLivingPage');
+const HowItWorksPage = lazyNamed(loadGuidePages, 'HowItWorksPage');
+const AboutPage = lazyNamed(loadGuidePages, 'AboutPage');
+const DataSourcesPage = lazyNamed(loadGuidePages, 'DataSourcesPage');
+const FaqPage = lazyNamed(loadGuidePages, 'FaqPage');
+
+const loadCommunityPages = () => import('../pages/public/CommunityPages.jsx');
+const ContactPage = lazyNamed(loadCommunityPages, 'ContactPage');
+const ReportIssuePage = lazyNamed(loadCommunityPages, 'ReportIssuePage');
+const FeedbackPage = lazyNamed(loadCommunityPages, 'FeedbackPage');
+
+const loadAuthPages = () => import('../pages/auth/AuthPages.jsx');
+const RegisterPage = lazyNamed(loadAuthPages, 'RegisterPage');
+const LoginPage = lazyNamed(loadAuthPages, 'LoginPage');
+const ForgotPasswordPage = lazyNamed(loadAuthPages, 'ForgotPasswordPage');
+const ResetPasswordPage = lazyNamed(loadAuthPages, 'ResetPasswordPage');
+const VerifyEmailPage = lazyNamed(loadAuthPages, 'VerifyEmailPage');
+const ForbiddenPage = lazyNamed(loadAuthPages, 'ForbiddenPage');
+const AccountDisabledPage = lazyNamed(loadAuthPages, 'AccountDisabledPage');
+
+const loadUserCorePages = () => import('../pages/user/UserCorePages.jsx');
+const UserDashboardPage = lazyNamed(loadUserCorePages, 'UserDashboardPage');
+const MyAirQualityPage = lazyNamed(loadUserCorePages, 'MyAirQualityPage');
+const MyLocationsPage = lazyNamed(loadUserCorePages, 'MyLocationsPage');
+const FamilyProfilePage = lazyNamed(loadUserCorePages, 'FamilyProfilePage');
+
+const loadUserAssistantAndPlanners = () => import('../pages/user/UserAssistantAndPlanners.jsx');
+const AiAssistantPage = lazyNamed(loadUserAssistantAndPlanners, 'AiAssistantPage');
+const DailyRoutinePage = lazyNamed(loadUserAssistantAndPlanners, 'DailyRoutinePage');
+const IndoorAssistantPage = lazyNamed(loadUserAssistantAndPlanners, 'IndoorAssistantPage');
+const TravelPlannerPage = lazyNamed(loadUserAssistantAndPlanners, 'TravelPlannerPage');
+const ImpactCalculatorPage = lazyNamed(loadUserAssistantAndPlanners, 'ImpactCalculatorPage');
+
+const loadUserAnalyticsAndAccount = () => import('../pages/user/UserAnalyticsAndAccount.jsx');
+const RecommendationsPage = lazyNamed(loadUserAnalyticsAndAccount, 'RecommendationsPage');
+const HistoricalAnalyticsPage = lazyNamed(loadUserAnalyticsAndAccount, 'HistoricalAnalyticsPage');
+const SavedReportsPage = lazyNamed(loadUserAnalyticsAndAccount, 'SavedReportsPage');
+const NotificationsPage = lazyNamed(loadUserAnalyticsAndAccount, 'NotificationsPage');
+const NotificationSettingsPage = lazyNamed(loadUserAnalyticsAndAccount, 'NotificationSettingsPage');
+const ProfilePage = lazyNamed(loadUserAnalyticsAndAccount, 'ProfilePage');
+const SecuritySettingsPage = lazyNamed(loadUserAnalyticsAndAccount, 'SecuritySettingsPage');
+const PrivacySettingsPage = lazyNamed(loadUserAnalyticsAndAccount, 'PrivacySettingsPage');
+const SupportPage = lazyNamed(loadUserAnalyticsAndAccount, 'SupportPage');
+
+const loadPricingAndCheckoutPages = () => import('../pages/payment/PricingAndCheckoutPages.jsx');
+const PricingPage = lazyNamed(loadPricingAndCheckoutPages, 'PricingPage');
+const CheckoutPage = lazyNamed(loadPricingAndCheckoutPages, 'CheckoutPage');
+const PaymentProcessingPage = lazyNamed(loadPricingAndCheckoutPages, 'PaymentProcessingPage');
+const PaymentSuccessPage = lazyNamed(loadPricingAndCheckoutPages, 'PaymentSuccessPage');
+const PaymentFailedPage = lazyNamed(loadPricingAndCheckoutPages, 'PaymentFailedPage');
+const PaymentPendingPage = lazyNamed(loadPricingAndCheckoutPages, 'PaymentPendingPage');
+const PaymentSupportPage = lazyNamed(loadPricingAndCheckoutPages, 'PaymentSupportPage');
+
+const loadBillingManagementPages = () => import('../pages/payment/BillingManagementPages.jsx');
+const PaymentHistoryPage = lazyNamed(loadBillingManagementPages, 'PaymentHistoryPage');
+const SubscriptionManagementPage = lazyNamed(loadBillingManagementPages, 'SubscriptionManagementPage');
+const InvoiceDetailsPage = lazyNamed(loadBillingManagementPages, 'InvoiceDetailsPage');
+const RefundRequestPage = lazyNamed(loadBillingManagementPages, 'RefundRequestPage');
+const RefundStatusPage = lazyNamed(loadBillingManagementPages, 'RefundStatusPage');
+const CancelSubscriptionPage = lazyNamed(loadBillingManagementPages, 'CancelSubscriptionPage');
+
+const loadStaffPages = () => import('../pages/staff/StaffPages.jsx');
+const StaffDashboardPage = lazyNamed(loadStaffPages, 'StaffDashboardPage');
+const StaffProvidersPage = lazyNamed(loadStaffPages, 'StaffProvidersPage');
+const StaffStationIssuesPage = lazyNamed(loadStaffPages, 'StaffStationIssuesPage');
+const StaffAdvisoriesPage = lazyNamed(loadStaffPages, 'StaffAdvisoriesPage');
+const StaffFeedbackPage = lazyNamed(loadStaffPages, 'StaffFeedbackPage');
+const StaffContentPage = lazyNamed(loadStaffPages, 'StaffContentPage');
+const StaffProfilePage = lazyNamed(loadStaffPages, 'StaffProfilePage');
+const StaffActivityPage = lazyNamed(loadStaffPages, 'StaffActivityPage');
+
+const loadAdminCorePages = () => import('../pages/admin/AdminCorePages.jsx');
+const AdminDashboardPage = lazyNamed(loadAdminCorePages, 'AdminDashboardPage');
+const AdminUsersPage = lazyNamed(loadAdminCorePages, 'AdminUsersPage');
+const AdminUserDetailsPage = lazyNamed(loadAdminCorePages, 'AdminUserDetailsPage');
+const AdminStaffPage = lazyNamed(loadAdminCorePages, 'AdminStaffPage');
+const AdminRolesPage = lazyNamed(loadAdminCorePages, 'AdminRolesPage');
+const AdminSubscriptionsPage = lazyNamed(loadAdminCorePages, 'AdminSubscriptionsPage');
+const AdminPlansPage = lazyNamed(loadAdminCorePages, 'AdminPlansPage');
+const AdminPaymentsPage = lazyNamed(loadAdminCorePages, 'AdminPaymentsPage');
+const AdminRefundsPage = lazyNamed(loadAdminCorePages, 'AdminRefundsPage');
+const AdminInvoicesPage = lazyNamed(loadAdminCorePages, 'AdminInvoicesPage');
+
+const loadAdminPlatformPages = () => import('../pages/admin/AdminPlatformPages.jsx');
+const AdminCouponsPage = lazyNamed(loadAdminPlatformPages, 'AdminCouponsPage');
+const AdminProvidersPage = lazyNamed(loadAdminPlatformPages, 'AdminProvidersPage');
+const AdminStationsPage = lazyNamed(loadAdminPlatformPages, 'AdminStationsPage');
+const AdminAdvisoriesPage = lazyNamed(loadAdminPlatformPages, 'AdminAdvisoriesPage');
+const AdminFeedbackPage = lazyNamed(loadAdminPlatformPages, 'AdminFeedbackPage');
+const AdminReportsPage = lazyNamed(loadAdminPlatformPages, 'AdminReportsPage');
+const AdminAuditLogsPage = lazyNamed(loadAdminPlatformPages, 'AdminAuditLogsPage');
+const AdminSettingsPage = lazyNamed(loadAdminPlatformPages, 'AdminSettingsPage');
+const AdminProfilePage = lazyNamed(loadAdminPlatformPages, 'AdminProfilePage');
+const AdminMaintenancePage = lazyNamed(loadAdminPlatformPages, 'AdminMaintenancePage');
+
+const loadUtilityAndLegalPages = () => import('../pages/legal/UtilityAndLegalPages.jsx');
+const SearchPage = lazyNamed(loadUtilityAndLegalPages, 'SearchPage');
+const PublicNotificationsPage = lazyNamed(loadUtilityAndLegalPages, 'PublicNotificationsPage');
+const PrivacyPolicyPage = lazyNamed(loadUtilityAndLegalPages, 'PrivacyPolicyPage');
+const TermsPage = lazyNamed(loadUtilityAndLegalPages, 'TermsPage');
+const RefundPolicyPage = lazyNamed(loadUtilityAndLegalPages, 'RefundPolicyPage');
+const CookiePolicyPage = lazyNamed(loadUtilityAndLegalPages, 'CookiePolicyPage');
+const DisclaimerPage = lazyNamed(loadUtilityAndLegalPages, 'DisclaimerPage');
+const AccessibilityPage = lazyNamed(loadUtilityAndLegalPages, 'AccessibilityPage');
+const NotFoundPage = lazyNamed(loadUtilityAndLegalPages, 'NotFoundPage');
+const ServerErrorPage = lazyNamed(loadUtilityAndLegalPages, 'ServerErrorPage');
+const MaintenancePage = lazyNamed(loadUtilityAndLegalPages, 'MaintenancePage');
+const OfflinePage = lazyNamed(loadUtilityAndLegalPages, 'OfflinePage');
 
 function RequireAuth({ roles, children }) {
   const { user, loading } = useAuth();
