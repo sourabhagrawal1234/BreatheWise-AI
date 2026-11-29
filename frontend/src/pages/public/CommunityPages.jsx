@@ -65,28 +65,29 @@ export function ContactPage() {
       <form onSubmit={handleSubmit(onSubmit)} className="bw-card p-6 space-y-4">
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="bw-label">Your Name</label>
-            <input {...register('contactName')} className="bw-input" placeholder="Full name" />
+            <label htmlFor="contact-name" className="bw-label">Your Name</label>
+            <input id="contact-name" {...register('contactName')} className="bw-input" placeholder="Full name" />
             {errors.contactName && (
               <p className="text-xs text-rose-600 mt-1">{errors.contactName.message}</p>
             )}
           </div>
           <div>
-            <label className="bw-label">Email Address</label>
-            <input {...register('contactEmail')} className="bw-input" placeholder="you@example.com" />
+            <label htmlFor="contact-email" className="bw-label">Email Address</label>
+            <input id="contact-email" {...register('contactEmail')} className="bw-input" placeholder="you@example.com" />
             {errors.contactEmail && (
               <p className="text-xs text-rose-600 mt-1">{errors.contactEmail.message}</p>
             )}
           </div>
         </div>
         <div>
-          <label className="bw-label">Subject</label>
-          <input {...register('subject')} className="bw-input" placeholder="How can we help?" />
+          <label htmlFor="contact-subject" className="bw-label">Subject</label>
+          <input id="contact-subject" {...register('subject')} className="bw-input" placeholder="How can we help?" />
           {errors.subject && <p className="text-xs text-rose-600 mt-1">{errors.subject.message}</p>}
         </div>
         <div>
-          <label className="bw-label">Message</label>
+          <label htmlFor="contact-message" className="bw-label">Message</label>
           <textarea
+            id="contact-message"
             {...register('message')}
             rows={5}
             className="bw-input"
@@ -166,8 +167,8 @@ export function ReportIssuePage() {
       <ErrorBanner message={error} />
       <form onSubmit={handleSubmit} className="bw-card p-6 space-y-4">
         <div>
-          <label className="bw-label">Issue Category</label>
-          <select value={category} onChange={(e) => setCategory(e.target.value)} className="bw-input">
+          <label htmlFor="issue-category" className="bw-label">Issue Category</label>
+          <select id="issue-category" value={category} onChange={(e) => setCategory(e.target.value)} className="bw-input">
             <option value="incorrect_station_metadata">Incorrect monitoring station metadata</option>
             <option value="data_freshness_problem">Data freshness / timestamp problem</option>
             <option value="broken_feature">Broken feature</option>
@@ -178,8 +179,9 @@ export function ReportIssuePage() {
         </div>
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="bw-label">Station ID / Name (Optional)</label>
+            <label htmlFor="issue-station-id" className="bw-label">Station ID / Name (Optional)</label>
             <input
+              id="issue-station-id"
               type="text"
               value={stationId}
               onChange={(e) => setStationId(e.target.value)}
@@ -188,8 +190,9 @@ export function ReportIssuePage() {
             />
           </div>
           <div>
-            <label className="bw-label">Page URL / Section (Optional)</label>
+            <label htmlFor="issue-page-ref" className="bw-label">Page URL / Section (Optional)</label>
             <input
+              id="issue-page-ref"
               type="text"
               value={pageReference}
               onChange={(e) => setPageReference(e.target.value)}
@@ -199,8 +202,9 @@ export function ReportIssuePage() {
           </div>
         </div>
         <div>
-          <label className="bw-label">Description</label>
+          <label htmlFor="issue-description" className="bw-label">Description</label>
           <textarea
+            id="issue-description"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             rows={4}
@@ -210,8 +214,8 @@ export function ReportIssuePage() {
           />
         </div>
         <div>
-          <label className="bw-label">Optional Screenshot Reference (PNG/JPG/WEBP, max 5 MB)</label>
-          <input type="file" accept=".png,.jpg,.jpeg,.webp" onChange={handleFileChange} className="text-xs" />
+          <label htmlFor="issue-attachment" className="bw-label">Optional Screenshot Reference (PNG/JPG/WEBP, max 5 MB)</label>
+          <input id="issue-attachment" type="file" accept=".png,.jpg,.jpeg,.webp" onChange={handleFileChange} className="text-xs" />
           {attachmentName && (
             <p className="text-xs text-teal-700 mt-1">Validated attachment: {attachmentName}</p>
           )}
@@ -269,8 +273,8 @@ export function FeedbackPage() {
       <form onSubmit={handleSubmit} className="bw-card p-6 space-y-4">
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="bw-label">Feedback Category</label>
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className="bw-input">
+            <label htmlFor="feedback-category" className="bw-label">Feedback Category</label>
+            <select id="feedback-category" value={category} onChange={(e) => setCategory(e.target.value)} className="bw-input">
               <option value="usability">Usability & Design</option>
               <option value="ai_explanations">AI Copilot Explanations</option>
               <option value="data_coverage">City & Station Coverage</option>
@@ -278,8 +282,9 @@ export function FeedbackPage() {
             </select>
           </div>
           <div>
-            <label className="bw-label">Page Reference (Optional)</label>
+            <label htmlFor="feedback-page-ref" className="bw-label">Page Reference (Optional)</label>
             <input
+              id="feedback-page-ref"
               type="text"
               value={pageReference}
               onChange={(e) => setPageReference(e.target.value)}
@@ -289,8 +294,9 @@ export function FeedbackPage() {
           </div>
         </div>
         <div>
-          <label className="bw-label">Optional Contact Email (for follow-up)</label>
+          <label htmlFor="feedback-email" className="bw-label">Optional Contact Email (for follow-up)</label>
           <input
+            id="feedback-email"
             type="email"
             value={contactEmail}
             onChange={(e) => setContactEmail(e.target.value)}
@@ -299,8 +305,9 @@ export function FeedbackPage() {
           />
         </div>
         <div>
-          <label className="bw-label">Your Feedback</label>
+          <label htmlFor="feedback-message" className="bw-label">Your Feedback</label>
           <textarea
+            id="feedback-message"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             rows={4}

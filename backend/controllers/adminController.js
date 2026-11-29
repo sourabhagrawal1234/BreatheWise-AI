@@ -347,6 +347,174 @@ export const listAdminRefunds = asyncHandler(async (_req, res) => {
   res.json({ success: true, data: { refunds } });
 });
 
+/**
+ * Handle refund approval for sandbox/simulated test payments outside production.
+ */
+async function processSimulatedAdminRefund({ req, refund, payment, adminNotes, allowSimulatedRefund }) {
+  if (env.nodeEnv === 'production') {
+    throw new AppError(
+      'Simulated refunds cannot be processed in a production environment.',
+      400,
+      'SIMULATED_REFUND_BLOCKED_IN_PROD'
+    );
+  }
+  if (!allowSimulatedRefund) {
+    throw new AppError(
+      'This payment was created in simulated sandbox mode. Set allowSimulatedRefund: true to mark it as a clearly labelled simulated refund.',
+      400,
+      'SIMULATED_CONFIRMATION_REQUIRED'
+    );
+  }
+
+  refund.isSimulated = true;
+  refund.gatewayStatus = 'simulated';
+  refund.adminNotes = adminNotes;
+  refund.processedBy = req.user._id;
+  const result = await applyConfirmedRefundEffects({
+    refund,
+    payment,
+    note: 'Simulated/test refund processed in non-production sandbox (no real money moved)',
+  });
+
+  await recordAuditLog({
+    actor: req.user,
+    action: 'admin_refund_simulated',
+    resource: 'Refund',
+    resourceId: refund._id,
+    metadata: { amountPaise: refund.amountPaise, isFullRefund: result.isFullRefund },
+    ipAddress: req.ip,
+  });
+
+  return { success: true, simulated: true, data: { refund: result.refund } };
+}
+
+/**
+ * Call Razorpay refunds API and map gateway errors to operational audit logs and HTTP errors.
+ */
+async function initiateGatewayRefund({ req, refund, payment, paymentMode, adminNotes }) {
+  try {
+    const razorpay = getRazorpayClient(paymentMode);
+    const rzRefund = await razorpay.payments.refund(payment.razorpayPaymentId, {
+      amount: refund.amountPaise,
+      notes: { refundRequestId: refund._id.toString() },
+    });
+    recordRazorpayGatewayResult({ success: true, mode: paymentMode });
+    return rzRefund;
+  } catch (err) {
+    recordRazorpayGatewayResult({
+      success: false,
+      mode: paymentMode,
+      error: err?.error?.description || err.message,
+    });
+    refund.gatewayStatus = 'failed';
+    refund.status = 'failed';
+    refund.adminNotes = adminNotes;
+    refund.processedBy = req.user._id;
+    refund.statusHistory.push({
+      status: 'failed',
+      note: `Gateway refund request failed: ${err?.error?.description || err.message}`,
+    });
+    await refund.save();
+
+    await recordAuditLog({
+      actor: req.user,
+      action: 'admin_refund_gateway_failed',
+      resource: 'Refund',
+      resourceId: refund._id,
+      result: 'failure',
+      metadata: { error: err.message },
+      ipAddress: req.ip,
+    });
+
+    throw new AppError(
+      err?.error?.description || err.message || 'Razorpay refund API call failed.',
+      502,
+      'GATEWAY_REFUND_FAILED'
+    );
+  }
+}
+
+/**
+ * Apply gateway refund outcome (failed, pending reconciliation, or immediately processed).
+ */
+async function handleGatewayRefundOutcome({ req, res, refund, payment, rzRefund }) {
+  if (rzRefund.status === 'failed') {
+    refund.gatewayStatus = 'failed';
+    refund.status = 'failed';
+    refund.statusHistory.push({
+      status: 'failed',
+      note: `Razorpay returned failed refund status (${rzRefund.id})`,
+    });
+    await refund.save();
+
+    await recordAuditLog({
+      actor: req.user,
+      action: 'admin_refund_failed',
+      resource: 'Refund',
+      resourceId: refund._id,
+      result: 'failure',
+      metadata: { razorpayRefundId: rzRefund.id },
+      ipAddress: req.ip,
+    });
+
+    return res.status(502).json({
+      success: false,
+      error: { code: 'GATEWAY_REFUND_FAILED', message: 'Razorpay reported the refund as failed.' },
+      data: { refund },
+    });
+  }
+
+  if (rzRefund.status !== 'processed') {
+    refund.gatewayStatus = 'pending';
+    refund.status = 'approved';
+    refund.statusHistory.push({
+      status: 'approved',
+      note: `Gateway refund initiated (${rzRefund.id}, status: ${rzRefund.status || 'pending'}). Awaiting webhook/reconciliation confirmation.`,
+    });
+    await refund.save();
+
+    await recordAuditLog({
+      actor: req.user,
+      action: 'admin_refund_initiated_pending',
+      resource: 'Refund',
+      resourceId: refund._id,
+      metadata: { razorpayRefundId: rzRefund.id, gatewayStatus: rzRefund.status || 'pending' },
+      ipAddress: req.ip,
+    });
+
+    return res.status(202).json({
+      success: true,
+      pending: true,
+      data: {
+        refund,
+        message: 'Refund initiated with Razorpay and awaiting gateway completion confirmation.',
+      },
+    });
+  }
+
+  refund.gatewayStatus = 'processed';
+  const finalized = await applyConfirmedRefundEffects({
+    refund,
+    payment,
+    note: `Gateway refund processed (${rzRefund.id})`,
+  });
+
+  await recordAuditLog({
+    actor: req.user,
+    action: 'admin_refund_processed',
+    resource: 'Refund',
+    resourceId: refund._id,
+    metadata: {
+      razorpayRefundId: refund.razorpayRefundId,
+      amountPaise: refund.amountPaise,
+      isFullRefund: finalized.isFullRefund,
+    },
+    ipAddress: req.ip,
+  });
+
+  return res.json({ success: true, data: { refund: finalized.refund } });
+}
+
 export const processRefundByAdmin = asyncHandler(async (req, res) => {
   const {
     action,
@@ -378,220 +546,77 @@ export const processRefundByAdmin = asyncHandler(async (req, res) => {
     return res.json({ success: true, data: { refund } });
   }
 
-  if (action === 'approve_and_refund') {
-    if (!confirmGatewayRefund) {
-      throw new AppError(
-        'Explicit confirmation (confirmGatewayRefund: true) is required before initiating a refund.',
-        400,
-        'CONFIRMATION_REQUIRED'
-      );
-    }
-    const payment = await Payment.findById(refund.paymentId?._id || refund.paymentId);
-    if (!payment || !['captured', 'partially_refunded'].includes(payment.paymentStatus)) {
-      throw new AppError('Underlying payment is not in captured or partially refunded state', 400, 'INVALID_PAYMENT_STATE');
-    }
+  if (action !== 'approve_and_refund') {
+    throw new AppError('Unsupported refund action. Use reject or approve_and_refund.', 400, 'INVALID_ACTION');
+  }
 
-    const remainingRefundable = payment.amountPaise - (payment.refundedAmountPaise || 0);
-    if (refund.amountPaise > remainingRefundable || remainingRefundable <= 0) {
-      throw new AppError(
-        `Requested refund (${refund.amountPaise} paise) exceeds refundable remaining balance (${remainingRefundable} paise).`,
-        400,
-        'INVALID_REFUND_AMOUNT'
-      );
-    }
-
-    const isSimulatedPayment = Boolean(
-      payment.isSimulated ||
-        refund.isSimulated ||
-        (payment.razorpayPaymentId && payment.razorpayPaymentId.startsWith('sim_'))
+  if (!confirmGatewayRefund) {
+    throw new AppError(
+      'Explicit confirmation (confirmGatewayRefund: true) is required before initiating a refund.',
+      400,
+      'CONFIRMATION_REQUIRED'
     );
+  }
 
-    if (isSimulatedPayment) {
-      if (env.nodeEnv === 'production') {
-        throw new AppError(
-          'Simulated refunds cannot be processed in a production environment.',
-          400,
-          'SIMULATED_REFUND_BLOCKED_IN_PROD'
-        );
-      }
-      if (!allowSimulatedRefund) {
-        throw new AppError(
-          'This payment was created in simulated sandbox mode. Set allowSimulatedRefund: true to mark it as a clearly labelled simulated refund.',
-          400,
-          'SIMULATED_CONFIRMATION_REQUIRED'
-        );
-      }
+  const payment = await Payment.findById(refund.paymentId?._id || refund.paymentId);
+  if (!payment || !['captured', 'partially_refunded'].includes(payment.paymentStatus)) {
+    throw new AppError('Underlying payment is not in captured or partially refunded state', 400, 'INVALID_PAYMENT_STATE');
+  }
 
-      refund.isSimulated = true;
-      refund.gatewayStatus = 'simulated';
-      refund.adminNotes = adminNotes;
-      refund.processedBy = req.user._id;
-      const result = await applyConfirmedRefundEffects({
-        refund,
-        payment,
-        note: 'Simulated/test refund processed in non-production sandbox (no real money moved)',
-      });
+  const remainingRefundable = payment.amountPaise - (payment.refundedAmountPaise || 0);
+  if (refund.amountPaise > remainingRefundable || remainingRefundable <= 0) {
+    throw new AppError(
+      `Requested refund (${refund.amountPaise} paise) exceeds refundable remaining balance (${remainingRefundable} paise).`,
+      400,
+      'INVALID_REFUND_AMOUNT'
+    );
+  }
 
-      await recordAuditLog({
-        actor: req.user,
-        action: 'admin_refund_simulated',
-        resource: 'Refund',
-        resourceId: refund._id,
-        metadata: { amountPaise: refund.amountPaise, isFullRefund: result.isFullRefund },
-        ipAddress: req.ip,
-      });
-
-      return res.json({ success: true, simulated: true, data: { refund: result.refund } });
-    }
-
-    // Real gateway refund path requires configured Razorpay credentials and payment ID
-    const paymentMode = payment.gatewayMode || null;
-    if (!isRazorpayConfigured(paymentMode) || !payment.razorpayPaymentId) {
-      refund.statusHistory.push({
-        status: refund.status,
-        note: 'Gateway refund blocked: Razorpay credentials or payment reference unavailable.',
-      });
-      await refund.save();
-
-      await recordAuditLog({
-        actor: req.user,
-        action: 'admin_refund_blocked_no_gateway',
-        resource: 'Refund',
-        resourceId: refund._id,
-        result: 'denied',
-        ipAddress: req.ip,
-      });
-
-      throw new AppError(
-        'Razorpay gateway is not configured on this server. Real refunds cannot be marked processed without gateway confirmation.',
-        503,
-        'RAZORPAY_NOT_CONFIGURED'
-      );
-    }
-
-    let rzRefund;
-    try {
-      const razorpay = getRazorpayClient(paymentMode);
-      rzRefund = await razorpay.payments.refund(payment.razorpayPaymentId, {
-        amount: refund.amountPaise,
-        notes: { refundRequestId: refund._id.toString() },
-      });
-      recordRazorpayGatewayResult({ success: true, mode: paymentMode });
-    } catch (err) {
-      recordRazorpayGatewayResult({
-        success: false,
-        mode: paymentMode,
-        error: err?.error?.description || err.message,
-      });
-      refund.gatewayStatus = 'failed';
-      refund.status = 'failed';
-      refund.adminNotes = adminNotes;
-      refund.processedBy = req.user._id;
-      refund.statusHistory.push({
-        status: 'failed',
-        note: `Gateway refund request failed: ${err?.error?.description || err.message}`,
-      });
-      await refund.save();
-
-      await recordAuditLog({
-        actor: req.user,
-        action: 'admin_refund_gateway_failed',
-        resource: 'Refund',
-        resourceId: refund._id,
-        result: 'failure',
-        metadata: { error: err.message },
-        ipAddress: req.ip,
-      });
-
-      throw new AppError(
-        err?.error?.description || err.message || 'Razorpay refund API call failed.',
-        502,
-        'GATEWAY_REFUND_FAILED'
-      );
-    }
-
-    refund.razorpayRefundId = rzRefund.id;
-    refund.adminNotes = adminNotes;
-    refund.processedBy = req.user._id;
-
-    if (rzRefund.status === 'failed') {
-      refund.gatewayStatus = 'failed';
-      refund.status = 'failed';
-      refund.statusHistory.push({
-        status: 'failed',
-        note: `Razorpay returned failed refund status (${rzRefund.id})`,
-      });
-      await refund.save();
-
-      await recordAuditLog({
-        actor: req.user,
-        action: 'admin_refund_failed',
-        resource: 'Refund',
-        resourceId: refund._id,
-        result: 'failure',
-        metadata: { razorpayRefundId: rzRefund.id },
-        ipAddress: req.ip,
-      });
-
-      return res.status(502).json({
-        success: false,
-        error: { code: 'GATEWAY_REFUND_FAILED', message: 'Razorpay reported the refund as failed.' },
-        data: { refund },
-      });
-    }
-
-    if (rzRefund.status !== 'processed') {
-      refund.gatewayStatus = 'pending';
-      refund.status = 'approved';
-      refund.statusHistory.push({
-        status: 'approved',
-        note: `Gateway refund initiated (${rzRefund.id}, status: ${rzRefund.status || 'pending'}). Awaiting webhook/reconciliation confirmation.`,
-      });
-      await refund.save();
-
-      await recordAuditLog({
-        actor: req.user,
-        action: 'admin_refund_initiated_pending',
-        resource: 'Refund',
-        resourceId: refund._id,
-        metadata: { razorpayRefundId: rzRefund.id, gatewayStatus: rzRefund.status || 'pending' },
-        ipAddress: req.ip,
-      });
-
-      return res.status(202).json({
-        success: true,
-        pending: true,
-        data: {
-          refund,
-          message: 'Refund initiated with Razorpay and awaiting gateway completion confirmation.',
-        },
-      });
-    }
-
-    refund.gatewayStatus = 'processed';
-    const finalized = await applyConfirmedRefundEffects({
+  const isSimulatedPayment = Boolean(
+    payment.isSimulated ||
+      refund.isSimulated ||
+      (payment.razorpayPaymentId && payment.razorpayPaymentId.startsWith('sim_'))
+  );
+  if (isSimulatedPayment) {
+    const payload = await processSimulatedAdminRefund({
+      req,
       refund,
       payment,
-      note: `Gateway refund processed (${rzRefund.id})`,
+      adminNotes,
+      allowSimulatedRefund,
     });
+    return res.json(payload);
+  }
+
+  const paymentMode = payment.gatewayMode || null;
+  if (!isRazorpayConfigured(paymentMode) || !payment.razorpayPaymentId) {
+    refund.statusHistory.push({
+      status: refund.status,
+      note: 'Gateway refund blocked: Razorpay credentials or payment reference unavailable.',
+    });
+    await refund.save();
 
     await recordAuditLog({
       actor: req.user,
-      action: 'admin_refund_processed',
+      action: 'admin_refund_blocked_no_gateway',
       resource: 'Refund',
       resourceId: refund._id,
-      metadata: {
-        razorpayRefundId: refund.razorpayRefundId,
-        amountPaise: refund.amountPaise,
-        isFullRefund: finalized.isFullRefund,
-      },
+      result: 'denied',
       ipAddress: req.ip,
     });
 
-    return res.json({ success: true, data: { refund: finalized.refund } });
+    throw new AppError(
+      'Razorpay gateway is not configured on this server. Real refunds cannot be marked processed without gateway confirmation.',
+      503,
+      'RAZORPAY_NOT_CONFIGURED'
+    );
   }
 
-  throw new AppError('Unsupported refund action. Use reject or approve_and_refund.', 400, 'INVALID_ACTION');
+  const rzRefund = await initiateGatewayRefund({ req, refund, payment, paymentMode, adminNotes });
+  refund.razorpayRefundId = rzRefund.id;
+  refund.adminNotes = adminNotes;
+  refund.processedBy = req.user._id;
+  return handleGatewayRefundOutcome({ req, res, refund, payment, rzRefund });
 });
 
 export const reconcileRefundByAdmin = asyncHandler(async (req, res) => {

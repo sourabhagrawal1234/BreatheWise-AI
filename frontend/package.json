@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/aqiHelpers.test.js tests/routesAndAccessibility.test.js"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

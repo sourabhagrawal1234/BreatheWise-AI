@@ -46,6 +46,7 @@ export function AdminDashboardPage() {
       </div>
 
       <PortalWelcomeBanner
+        headingAs="h2"
         variant="admin"
         eyebrow="PLATFORM CONTROL CENTRE"
         title="Good day, Administrator"

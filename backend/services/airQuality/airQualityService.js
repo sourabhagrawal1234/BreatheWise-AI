@@ -62,64 +62,72 @@ async function getThresholds() {
   };
 }
 
-async function persistStationsAndMeasurements(stations = [], measurements = []) {
+/**
+ * Upsert unique monitoring stations and return a lookup map from stationKey to Mongo _id.
+ */
+async function upsertMonitoringStations(stations = []) {
   const uniqueStationsMap = new Map();
   for (const st of stations) {
     if (st?.stationKey) uniqueStationsMap.set(st.stationKey, st);
   }
   const uniqueStations = [...uniqueStationsMap.values()];
-
   const stationIdMap = new Map();
-  if (uniqueStations.length > 0) {
-    await MonitoringStation.bulkWrite(
-      uniqueStations.map((st) => ({
-        updateOne: {
-          filter: { stationKey: st.stationKey },
-          update: {
-            $set: {
-              provider: st.provider,
-              sourceId: st.sourceId,
-              locationId: st.locationId || st.sourceId || '',
-              upstreamProviderName: st.upstreamProviderName || '',
-              stationOwnerName: st.stationOwnerName || '',
-              name: st.name,
-              city: st.city,
-              citySlug: st.citySlug || slugifyCity(st.city),
-              state: st.state || '',
-              country: st.country || 'IN',
-              coordinates: st.coordinates,
-              availableSensors: st.availableSensors || [],
-              attribution: st.attribution,
-              dataCategory:
-                st.dataCategory ||
-                (st.provider === 'open-meteo'
-                  ? 'modelled_atmospheric_estimate'
-                  : st.provider === 'cpcb'
-                    ? 'official_aqi_station'
-                    : 'ground_sensor_station'),
-              modelType: st.modelType || '',
-              spatialResolution: st.spatialResolution || '',
-              temporalResolution: st.temporalResolution || '',
-              elevationMeters: st.elevationMeters ?? null,
-              lastMeasurementAt: st.lastMeasurementAt,
-              lastFetchedAt: st.lastFetchedAt || new Date(),
-            },
+  if (uniqueStations.length === 0) return stationIdMap;
+
+  await MonitoringStation.bulkWrite(
+    uniqueStations.map((st) => ({
+      updateOne: {
+        filter: { stationKey: st.stationKey },
+        update: {
+          $set: {
+            provider: st.provider,
+            sourceId: st.sourceId,
+            locationId: st.locationId || st.sourceId || '',
+            upstreamProviderName: st.upstreamProviderName || '',
+            stationOwnerName: st.stationOwnerName || '',
+            name: st.name,
+            city: st.city,
+            citySlug: st.citySlug || slugifyCity(st.city),
+            state: st.state || '',
+            country: st.country || 'IN',
+            coordinates: st.coordinates,
+            availableSensors: st.availableSensors || [],
+            attribution: st.attribution,
+            dataCategory:
+              st.dataCategory ||
+              (st.provider === 'open-meteo'
+                ? 'modelled_atmospheric_estimate'
+                : st.provider === 'cpcb'
+                  ? 'official_aqi_station'
+                  : 'ground_sensor_station'),
+            modelType: st.modelType || '',
+            spatialResolution: st.spatialResolution || '',
+            temporalResolution: st.temporalResolution || '',
+            elevationMeters: st.elevationMeters ?? null,
+            lastMeasurementAt: st.lastMeasurementAt,
+            lastFetchedAt: st.lastFetchedAt || new Date(),
           },
-          upsert: true,
         },
-      })),
-      { ordered: false }
-    );
+        upsert: true,
+      },
+    })),
+    { ordered: false }
+  );
 
-    const savedStations = await MonitoringStation.find(
-      { stationKey: { $in: uniqueStations.map((s) => s.stationKey) } },
-      { _id: 1, stationKey: 1 }
-    ).lean();
-    for (const doc of savedStations) {
-      stationIdMap.set(doc.stationKey, doc._id);
-    }
+  const savedStations = await MonitoringStation.find(
+    { stationKey: { $in: uniqueStations.map((s) => s.stationKey) } },
+    { _id: 1, stationKey: 1 }
+  ).lean();
+  for (const doc of savedStations) {
+    stationIdMap.set(doc.stationKey, doc._id);
   }
+  return stationIdMap;
+}
 
+/**
+ * Deduplicate and upsert station measurements without overwriting existing pollutant readings with empty arrays.
+ */
+async function upsertStationMeasurements(measurements = [], stationIdMap = new Map()) {
   const dedupedMeasurements = new Map();
   for (const m of measurements) {
     if (!m?.stationKey || !m?.measurementTime) continue;
@@ -180,6 +188,11 @@ async function persistStationsAndMeasurements(stations = [], measurements = []) 
   if (measurementOps.length > 0) {
     await AirQualityMeasurement.bulkWrite(measurementOps, { ordered: false });
   }
+}
+
+async function persistStationsAndMeasurements(stations = [], measurements = []) {
+  const stationIdMap = await upsertMonitoringStations(stations);
+  await upsertStationMeasurements(measurements, stationIdMap);
 }
 
 export async function syncDefaultOpenMeteoCities() {

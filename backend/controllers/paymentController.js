@@ -41,18 +41,11 @@ export const listPlans = asyncHandler(async (_req, res) => {
   });
 });
 
-export const createOrder = asyncHandler(async (req, res) => {
-  const { planSlug, couponCode } = req.body;
-  const plan = await Plan.findOne({ slug: planSlug, isActive: true });
-  if (!plan) {
-    throw new AppError('Selected membership plan is unavailable', 404, 'PLAN_NOT_FOUND');
-  }
-  if (plan.amountPaise <= 0 || plan.tier === 'FREE') {
-    throw new AppError('Free Plan does not require checkout.', 400, 'FREE_PLAN_NO_CHECKOUT');
-  }
-
-  // Server-side price calculation in integer paise (never trust client prices)
-  let baseAmountPaise = plan.amountPaise;
+/**
+ * Compute authoritative server-side INR paise pricing after coupon and GST/tax rules.
+ */
+async function calculateServerOrderPricing(plan, couponCode) {
+  const baseAmountPaise = plan.amountPaise;
   let discountPaise = 0;
   let appliedCoupon = '';
 
@@ -67,11 +60,10 @@ export const createOrder = asyncHandler(async (req, res) => {
     ) {
       throw new AppError('Coupon code is invalid or expired', 400, 'INVALID_COUPON');
     }
-    if (coupon.discountType === 'percent') {
-      discountPaise = Math.floor((baseAmountPaise * coupon.discountValue) / 100);
-    } else {
-      discountPaise = Math.min(baseAmountPaise - 100, coupon.discountValue);
-    }
+    discountPaise =
+      coupon.discountType === 'percent'
+        ? Math.floor((baseAmountPaise * coupon.discountValue) / 100)
+        : Math.min(baseAmountPaise - 100, coupon.discountValue);
     appliedCoupon = coupon.code;
   }
 
@@ -80,7 +72,49 @@ export const createOrder = asyncHandler(async (req, res) => {
     env.merchantGstin && env.taxRatePercent > 0
       ? Math.round((netPaise * env.taxRatePercent) / 100)
       : 0;
-  const totalPayablePaise = netPaise + taxPaise;
+
+  return {
+    baseAmountPaise,
+    discountPaise,
+    appliedCoupon,
+    taxPaise,
+    totalPayablePaise: netPaise + taxPaise,
+  };
+}
+
+/**
+ * Translate Razorpay SDK order creation errors into user-safe operational errors.
+ */
+function buildRazorpayOrderFailure(err, mode) {
+  const rawDesc = err?.error?.description || err?.message || '';
+  const isAuthFailure = err?.statusCode === 401 || /authentication failed/i.test(rawDesc);
+  const isNetworkFailure =
+    /reading 'status'|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network/i.test(rawDesc);
+  const friendlyMessage = isAuthFailure
+    ? `Razorpay rejected your ${mode} Key ID or Key Secret (Authentication failed). Copy a fresh matching key pair from Razorpay Dashboard into backend/.env and restart the server.`
+    : isNetworkFailure
+      ? 'Unable to connect to Razorpay gateway servers. Check your internet connection and try again.'
+      : rawDesc || 'Payment gateway failed to create checkout order.';
+  const statusCode = err?.code === 'ECONNABORTED' || /timeout/i.test(rawDesc) ? 504 : 502;
+  return {
+    friendlyMessage,
+    statusCode,
+    code: isAuthFailure ? 'GATEWAY_AUTH_FAILED' : 'GATEWAY_ORDER_FAILED',
+  };
+}
+
+export const createOrder = asyncHandler(async (req, res) => {
+  const { planSlug, couponCode } = req.body;
+  const plan = await Plan.findOne({ slug: planSlug, isActive: true });
+  if (!plan) {
+    throw new AppError('Selected membership plan is unavailable', 404, 'PLAN_NOT_FOUND');
+  }
+  if (plan.amountPaise <= 0 || plan.tier === 'FREE') {
+    throw new AppError('Free Plan does not require checkout.', 400, 'FREE_PLAN_NO_CHECKOUT');
+  }
+
+  const { baseAmountPaise, discountPaise, appliedCoupon, taxPaise, totalPayablePaise } =
+    await calculateServerOrderPricing(plan, couponCode);
 
   const activeGateway = resolveRazorpayCredentials();
   const razorpay = getRazorpayClient();
@@ -101,31 +135,13 @@ export const createOrder = asyncHandler(async (req, res) => {
     });
     recordRazorpayGatewayResult({ success: true, mode: activeGateway.mode });
   } catch (err) {
-    const rawDesc = err?.error?.description || err?.message || '';
-    const isAuthFailure =
-      err?.statusCode === 401 || /authentication failed/i.test(rawDesc);
-    const isNetworkFailure =
-      /reading 'status'|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network/i.test(rawDesc);
-    const friendlyMessage = isAuthFailure
-      ? `Razorpay rejected your ${activeGateway.mode} Key ID or Key Secret (Authentication failed). Copy a fresh matching key pair from Razorpay Dashboard into backend/.env and restart the server.`
-      : isNetworkFailure
-        ? 'Unable to connect to Razorpay gateway servers. Check your internet connection and try again.'
-        : rawDesc || 'Payment gateway failed to create checkout order.';
-
+    const mapped = buildRazorpayOrderFailure(err, activeGateway.mode);
     recordRazorpayGatewayResult({
       success: false,
       mode: activeGateway.mode,
-      error: friendlyMessage,
+      error: mapped.friendlyMessage,
     });
-    throw new AppError(
-      friendlyMessage,
-      err?.code === 'ECONNABORTED' || /timeout/i.test(rawDesc)
-        ? 504
-        : isAuthFailure
-          ? 502
-          : 502,
-      isAuthFailure ? 'GATEWAY_AUTH_FAILED' : 'GATEWAY_ORDER_FAILED'
-    );
+    throw new AppError(mapped.friendlyMessage, mapped.statusCode, mapped.code);
   }
 
   const order = await Order.create({
@@ -189,6 +205,86 @@ export const createOrder = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * Records a failed payment audit trail and throws an INVALID_SIGNATURE error.
+ * Called when the HMAC checkout signature does not match.
+ */
+async function rejectInvalidSignature({ order, razorpay_payment_id, razorpay_order_id, user, ipAddress }) {
+  await recordFailedPayment({
+    order,
+    razorpayPaymentId: razorpay_payment_id,
+    razorpayOrderId: razorpay_order_id,
+    reason: 'Invalid Razorpay signature',
+  });
+  await recordAuditLog({
+    actor: user,
+    action: 'payment_signature_invalid',
+    resource: 'Order',
+    resourceId: order._id,
+    result: 'denied',
+    ipAddress,
+  });
+  throw new AppError('Payment signature verification failed', 400, 'INVALID_SIGNATURE');
+}
+
+/**
+ * Fetches the Razorpay payment record, validates amount/currency match, and returns
+ * the payment method type. Throws AppError for mismatches or gateway failures.
+ * Returns null if the gateway is unreachable (non-AppError), so the caller can mark
+ * the order pending_verification.
+ * @returns {{ paymentMethodType: string } | null}
+ */
+async function fetchAndValidateGatewayPayment({
+  orderMode,
+  order,
+  razorpay_payment_id,
+  razorpay_order_id,
+  res,
+}) {
+  const razorpay = getRazorpayClient(orderMode);
+  const rzPayment = await razorpay.payments.fetch(razorpay_payment_id);
+  recordRazorpayGatewayResult({ success: true, mode: orderMode });
+  const paymentMethodType = rzPayment.method || 'razorpay';
+
+  if (
+    rzPayment.order_id !== order.razorpayOrderId ||
+    Number(rzPayment.amount) !== order.amountPaise ||
+    (rzPayment.currency && rzPayment.currency !== order.currency)
+  ) {
+    throw new AppError('Payment details do not match server order', 400, 'PAYMENT_AMOUNT_MISMATCH');
+  }
+
+  if (rzPayment.status === 'failed') {
+    await recordFailedPayment({
+      order,
+      razorpayPaymentId: razorpay_payment_id,
+      razorpayOrderId: razorpay_order_id,
+      reason: rzPayment.error_description || 'Payment failed at gateway',
+    });
+    throw new AppError('Payment failed at payment gateway', 400, 'PAYMENT_FAILED');
+  }
+
+  if (rzPayment.status !== 'captured') {
+    await recordAuthorizedPayment({
+      order,
+      razorpayPaymentId: razorpay_payment_id,
+      razorpayOrderId: razorpay_order_id,
+      paymentMethodType,
+    });
+    res.status(202).json({
+      success: true,
+      pending: true,
+      data: {
+        order,
+        message: 'Payment is authorized and awaiting final capture confirmation from gateway.',
+      },
+    });
+    return null; // Response already sent
+  }
+
+  return { paymentMethodType };
+}
+
 export const verifyPayment = asyncHandler(async (req, res) => {
   const { internalOrderId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
 
@@ -210,65 +306,27 @@ export const verifyPayment = asyncHandler(async (req, res) => {
   });
 
   if (!isSignatureValid) {
-    await recordFailedPayment({
+    await rejectInvalidSignature({
       order,
-      razorpayPaymentId: razorpay_payment_id,
-      razorpayOrderId: razorpay_order_id,
-      reason: 'Invalid Razorpay signature',
-    });
-    await recordAuditLog({
-      actor: req.user,
-      action: 'payment_signature_invalid',
-      resource: 'Order',
-      resourceId: order._id,
-      result: 'denied',
+      razorpay_payment_id,
+      razorpay_order_id,
+      user: req.user,
       ipAddress: req.ip,
     });
-    throw new AppError('Payment signature verification failed', 400, 'INVALID_SIGNATURE');
   }
 
   // Server-side verification with Razorpay Payments API to confirm captured/authorized state
   let paymentMethodType = 'razorpay';
   try {
-    const razorpay = getRazorpayClient(orderMode);
-    const rzPayment = await razorpay.payments.fetch(razorpay_payment_id);
-    recordRazorpayGatewayResult({ success: true, mode: orderMode });
-    paymentMethodType = rzPayment.method || 'razorpay';
-
-    if (
-      rzPayment.order_id !== order.razorpayOrderId ||
-      Number(rzPayment.amount) !== order.amountPaise ||
-      (rzPayment.currency && rzPayment.currency !== order.currency)
-    ) {
-      throw new AppError('Payment details do not match server order', 400, 'PAYMENT_AMOUNT_MISMATCH');
-    }
-
-    if (rzPayment.status === 'failed') {
-      await recordFailedPayment({
-        order,
-        razorpayPaymentId: razorpay_payment_id,
-        razorpayOrderId: razorpay_order_id,
-        reason: rzPayment.error_description || 'Payment failed at gateway',
-      });
-      throw new AppError('Payment failed at payment gateway', 400, 'PAYMENT_FAILED');
-    }
-
-    if (rzPayment.status !== 'captured') {
-      await recordAuthorizedPayment({
-        order,
-        razorpayPaymentId: razorpay_payment_id,
-        razorpayOrderId: razorpay_order_id,
-        paymentMethodType,
-      });
-      return res.status(202).json({
-        success: true,
-        pending: true,
-        data: {
-          order,
-          message: 'Payment is authorized and awaiting final capture confirmation from gateway.',
-        },
-      });
-    }
+    const result = await fetchAndValidateGatewayPayment({
+      orderMode,
+      order,
+      razorpay_payment_id,
+      razorpay_order_id,
+      res,
+    });
+    if (!result) return; // 202 already sent for authorized/non-captured state
+    paymentMethodType = result.paymentMethodType;
   } catch (err) {
     if (err instanceof AppError) throw err;
     order.status = 'pending_verification';
@@ -357,6 +415,111 @@ export const getOrderStatus = asyncHandler(async (req, res) => {
   });
 });
 
+function assertWebhookSignatureMatchesOrderMode(rawBody, signature, mode) {
+  if (mode && !verifyWebhookSignature(rawBody, signature, mode)) {
+    throw new AppError('Webhook signature does not match order gateway mode', 400, 'INVALID_WEBHOOK_MODE');
+  }
+}
+
+async function processPaymentAuthorizedWebhook(payload, rawBody, signature) {
+  const paymentEntity = payload?.payload?.payment?.entity;
+  const rzOrderId = paymentEntity?.order_id;
+  const rzPaymentId = paymentEntity?.id;
+  const order = rzOrderId ? await Order.findOne({ razorpayOrderId: rzOrderId }) : null;
+  if (!order || !rzPaymentId) {
+    return { processingStatus: 'ignored_unhandled', resultText: '', relatedPaymentId: null };
+  }
+  assertWebhookSignatureMatchesOrderMode(rawBody, signature, order.gatewayMode);
+  const authPayment = await recordAuthorizedPayment({
+    order,
+    razorpayPaymentId: rzPaymentId,
+    razorpayOrderId: rzOrderId,
+    paymentMethodType: paymentEntity?.method || 'razorpay',
+  });
+  return {
+    processingStatus: 'processed',
+    resultText: `Recorded authorized payment (pending capture) for ${order.internalOrderId}`,
+    relatedPaymentId: authPayment._id,
+  };
+}
+
+async function processPaymentCapturedWebhook(payload, rawBody, signature) {
+  const paymentEntity = payload?.payload?.payment?.entity;
+  const orderEntity = payload?.payload?.order?.entity;
+  const rzOrderId = paymentEntity?.order_id || orderEntity?.id;
+  const rzPaymentId = paymentEntity?.id;
+  const order = rzOrderId ? await Order.findOne({ razorpayOrderId: rzOrderId }) : null;
+  if (!order || !rzPaymentId) {
+    return { processingStatus: 'ignored_unhandled', resultText: 'Matching order not found', relatedPaymentId: null };
+  }
+  assertWebhookSignatureMatchesOrderMode(rawBody, signature, order.gatewayMode);
+  if (paymentEntity?.amount !== undefined && Number(paymentEntity.amount) !== order.amountPaise) {
+    throw new AppError('Webhook payment amount does not match server order amount', 400, 'PAYMENT_AMOUNT_MISMATCH');
+  }
+  const user = await User.findById(order.userId).lean();
+  const fulfilled = await fulfillCapturedPayment({
+    order,
+    user,
+    razorpayPaymentId: rzPaymentId,
+    razorpayOrderId: rzOrderId,
+    paymentMethodType: paymentEntity?.method || 'razorpay',
+  });
+  return {
+    processingStatus: 'processed',
+    resultText: `Fulfilled order ${order.internalOrderId}`,
+    relatedPaymentId: fulfilled.payment._id,
+  };
+}
+
+async function processPaymentFailedWebhook(payload, rawBody, signature) {
+  const paymentEntity = payload?.payload?.payment?.entity;
+  const order = paymentEntity?.order_id
+    ? await Order.findOne({ razorpayOrderId: paymentEntity.order_id })
+    : null;
+  if (!order) {
+    return { processingStatus: 'ignored_unhandled', resultText: '', relatedPaymentId: null };
+  }
+  assertWebhookSignatureMatchesOrderMode(rawBody, signature, order.gatewayMode);
+  const failed = await recordFailedPayment({
+    order,
+    razorpayPaymentId: paymentEntity.id,
+    razorpayOrderId: paymentEntity.order_id,
+    reason: paymentEntity.error_description || 'Payment failed webhook',
+  });
+  return { processingStatus: 'processed', resultText: 'Recorded failed payment', relatedPaymentId: failed._id };
+}
+
+async function processRefundWebhookEvent(eventType, payload) {
+  const refundEntity = payload?.payload?.refund?.entity;
+  const rzRefundId = refundEntity?.id;
+  const refundDoc = rzRefundId ? await Refund.findOne({ razorpayRefundId: rzRefundId }) : null;
+  if (!refundDoc) {
+    return { processingStatus: 'ignored_unhandled', resultText: '', relatedPaymentId: null };
+  }
+  const payment = await Payment.findById(refundDoc.paymentId);
+  const relatedPaymentId = payment?._id || null;
+  if (eventType === 'refund.processed' && payment) {
+    refundDoc.gatewayStatus = 'processed';
+    await applyConfirmedRefundEffects({
+      refund: refundDoc,
+      payment,
+      note: `Confirmed via Razorpay webhook (${rzRefundId})`,
+    });
+    return { processingStatus: 'processed', resultText: `Confirmed refund ${rzRefundId}`, relatedPaymentId };
+  }
+  if (eventType === 'refund.failed') {
+    refundDoc.gatewayStatus = 'failed';
+    refundDoc.status = 'failed';
+    refundDoc.statusHistory.push({
+      status: 'failed',
+      note: `Gateway refund failed (${rzRefundId})`,
+    });
+    await refundDoc.save();
+    return { processingStatus: 'processed', resultText: `Marked refund failed (${rzRefundId})`, relatedPaymentId };
+  }
+  return { processingStatus: 'ignored_unhandled', resultText: '', relatedPaymentId };
+}
+
 export const handleRazorpayWebhook = asyncHandler(async (req, res) => {
   const signature = req.headers['x-razorpay-signature'];
   const rawBody = req.rawBody;
@@ -371,130 +534,36 @@ export const handleRazorpayWebhook = asyncHandler(async (req, res) => {
     req.headers['x-razorpay-event-id'] ||
     `${eventType}:${payload?.payload?.payment?.entity?.id || payload?.payload?.order?.entity?.id || Date.now()}`;
 
-  // Idempotency check
   const existingEvent = await WebhookEvent.findOne({ eventId });
   if (existingEvent) {
     return res.json({ success: true, status: 'duplicate_ignored' });
   }
 
-  let processingStatus = 'ignored_unhandled';
-  let resultText = '';
-  let relatedPaymentId = null;
-
-  const assertWebhookMatchesMode = (mode) => {
-    if (mode && !verifyWebhookSignature(rawBody, signature, mode)) {
-      throw new AppError('Webhook signature does not match order gateway mode', 400, 'INVALID_WEBHOOK_MODE');
-    }
-  };
-
+  let outcome = { processingStatus: 'ignored_unhandled', resultText: '', relatedPaymentId: null };
   try {
     if (eventType === 'payment.authorized') {
-      const paymentEntity = payload?.payload?.payment?.entity;
-      const rzOrderId = paymentEntity?.order_id;
-      const rzPaymentId = paymentEntity?.id;
-      const order = rzOrderId ? await Order.findOne({ razorpayOrderId: rzOrderId }) : null;
-      if (order && rzPaymentId) {
-        assertWebhookMatchesMode(order.gatewayMode);
-        const authPayment = await recordAuthorizedPayment({
-          order,
-          razorpayPaymentId: rzPaymentId,
-          razorpayOrderId: rzOrderId,
-          paymentMethodType: paymentEntity?.method || 'razorpay',
-        });
-        relatedPaymentId = authPayment._id;
-        processingStatus = 'processed';
-        resultText = `Recorded authorized payment (pending capture) for ${order.internalOrderId}`;
-      }
+      outcome = await processPaymentAuthorizedWebhook(payload, rawBody, signature);
     } else if (eventType === 'payment.captured' || eventType === 'order.paid') {
-      const paymentEntity = payload?.payload?.payment?.entity;
-      const orderEntity = payload?.payload?.order?.entity;
-      const rzOrderId = paymentEntity?.order_id || orderEntity?.id;
-      const rzPaymentId = paymentEntity?.id;
-
-      const order = rzOrderId ? await Order.findOne({ razorpayOrderId: rzOrderId }) : null;
-      if (order && rzPaymentId) {
-        assertWebhookMatchesMode(order.gatewayMode);
-        if (
-          paymentEntity?.amount !== undefined &&
-          Number(paymentEntity.amount) !== order.amountPaise
-        ) {
-          throw new AppError('Webhook payment amount does not match server order amount', 400, 'PAYMENT_AMOUNT_MISMATCH');
-        }
-        const user = await User.findById(order.userId).lean();
-        const fulfilled = await fulfillCapturedPayment({
-          order,
-          user,
-          razorpayPaymentId: rzPaymentId,
-          razorpayOrderId: rzOrderId,
-          paymentMethodType: paymentEntity?.method || 'razorpay',
-        });
-        relatedPaymentId = fulfilled.payment._id;
-        processingStatus = 'processed';
-        resultText = `Fulfilled order ${order.internalOrderId}`;
-      } else {
-        resultText = 'Matching order not found';
-      }
+      outcome = await processPaymentCapturedWebhook(payload, rawBody, signature);
     } else if (eventType === 'payment.failed') {
-      const paymentEntity = payload?.payload?.payment?.entity;
-      const order = paymentEntity?.order_id
-        ? await Order.findOne({ razorpayOrderId: paymentEntity.order_id })
-        : null;
-      if (order) {
-        assertWebhookMatchesMode(order.gatewayMode);
-        const failed = await recordFailedPayment({
-          order,
-          razorpayPaymentId: paymentEntity.id,
-          razorpayOrderId: paymentEntity.order_id,
-          reason: paymentEntity.error_description || 'Payment failed webhook',
-        });
-        relatedPaymentId = failed._id;
-        processingStatus = 'processed';
-        resultText = 'Recorded failed payment';
-      }
+      outcome = await processPaymentFailedWebhook(payload, rawBody, signature);
     } else if (eventType === 'refund.processed' || eventType === 'refund.failed') {
-      const refundEntity = payload?.payload?.refund?.entity;
-      const rzRefundId = refundEntity?.id;
-      const refundDoc = rzRefundId ? await Refund.findOne({ razorpayRefundId: rzRefundId }) : null;
-      if (refundDoc) {
-        const payment = await Payment.findById(refundDoc.paymentId);
-        relatedPaymentId = payment?._id || null;
-        if (eventType === 'refund.processed' && payment) {
-          refundDoc.gatewayStatus = 'processed';
-          await applyConfirmedRefundEffects({
-            refund: refundDoc,
-            payment,
-            note: `Confirmed via Razorpay webhook (${rzRefundId})`,
-          });
-          processingStatus = 'processed';
-          resultText = `Confirmed refund ${rzRefundId}`;
-        } else if (eventType === 'refund.failed') {
-          refundDoc.gatewayStatus = 'failed';
-          refundDoc.status = 'failed';
-          refundDoc.statusHistory.push({
-            status: 'failed',
-            note: `Gateway refund failed (${rzRefundId})`,
-          });
-          await refundDoc.save();
-          processingStatus = 'processed';
-          resultText = `Marked refund failed (${rzRefundId})`;
-        }
-      }
+      outcome = await processRefundWebhookEvent(eventType, payload);
     }
   } catch (err) {
-    processingStatus = 'failed';
-    resultText = err.message;
+    outcome = { processingStatus: 'failed', resultText: err.message, relatedPaymentId: null };
   }
 
   await WebhookEvent.create({
     provider: 'razorpay',
     eventId,
     eventType,
-    relatedPaymentId,
-    processingStatus,
-    result: resultText,
+    relatedPaymentId: outcome.relatedPaymentId,
+    processingStatus: outcome.processingStatus,
+    result: outcome.resultText,
   });
 
-  res.json({ success: true, status: processingStatus });
+  res.json({ success: true, status: outcome.processingStatus });
 });
 
 export const getPaymentHistory = asyncHandler(async (req, res) => {

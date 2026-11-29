@@ -390,8 +390,9 @@ export function AdminSettingsPage() {
       <ErrorBanner message={error} />
       <form onSubmit={save} className="bw-card-accent p-6 space-y-4">
         <div>
-          <label className="bw-label">Application Title</label>
+          <label htmlFor="admin-setting-app-title" className="bw-label">Application Title</label>
           <input
+            id="admin-setting-app-title"
             type="text"
             value={settings.appTitle || ''}
             onChange={(e) => setSettings({ ...settings, appTitle: e.target.value })}
@@ -399,8 +400,9 @@ export function AdminSettingsPage() {
           />
         </div>
         <div>
-          <label className="bw-label">Tagline</label>
+          <label htmlFor="admin-setting-tagline" className="bw-label">Tagline</label>
           <input
+            id="admin-setting-tagline"
             type="text"
             value={settings.tagline || ''}
             onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
@@ -409,8 +411,9 @@ export function AdminSettingsPage() {
         </div>
         <div className="grid sm:grid-cols-3 gap-3">
           <div>
-            <label className="bw-label">Fresh Max (min)</label>
+            <label htmlFor="admin-setting-fresh-min" className="bw-label">Fresh Max (min)</label>
             <input
+              id="admin-setting-fresh-min"
               type="number"
               value={settings.freshnessThresholds?.freshMinutes ?? 90}
               onChange={(e) =>
@@ -426,8 +429,9 @@ export function AdminSettingsPage() {
             />
           </div>
           <div>
-            <label className="bw-label">Delayed Max (min)</label>
+            <label htmlFor="admin-setting-delayed-min" className="bw-label">Delayed Max (min)</label>
             <input
+              id="admin-setting-delayed-min"
               type="number"
               value={settings.freshnessThresholds?.delayedMinutes ?? 360}
               onChange={(e) =>
@@ -443,8 +447,9 @@ export function AdminSettingsPage() {
             />
           </div>
           <div>
-            <label className="bw-label">AI Model</label>
+            <label htmlFor="admin-setting-ai-model" className="bw-label">AI Model</label>
             <input
+              id="admin-setting-ai-model"
               type="text"
               value={settings.aiModelConfig?.model ?? 'gemini-2.5-flash'}
               onChange={(e) =>

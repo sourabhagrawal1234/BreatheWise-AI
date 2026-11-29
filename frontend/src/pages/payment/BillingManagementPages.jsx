@@ -311,8 +311,8 @@ export function RefundRequestPage() {
       <ErrorBanner message={error} />
       <form onSubmit={submit} className="bw-card-accent p-6 space-y-4">
         <div>
-          <label className="bw-label">Eligible Captured Payment (within 7 days)</label>
-          <select value={paymentId} onChange={(e) => setPaymentId(e.target.value)} className="bw-input">
+          <label htmlFor="refund-payment-select" className="bw-label">Eligible Captured Payment (within 7 days)</label>
+          <select id="refund-payment-select" value={paymentId} onChange={(e) => setPaymentId(e.target.value)} className="bw-input">
             <option value="">Select Payment</option>
             {payments.map((p) => (
               <option key={p._id} value={p._id}>
@@ -323,8 +323,9 @@ export function RefundRequestPage() {
           </select>
         </div>
         <div>
-          <label className="bw-label">Reason for Refund</label>
+          <label htmlFor="refund-reason-input" className="bw-label">Reason for Refund</label>
           <textarea
+            id="refund-reason-input"
             rows={3}
             required
             value={reason}
@@ -439,8 +440,9 @@ export function CancelSubscriptionPage() {
           which your account returns cleanly to the Free Plan.
         </p>
         <div>
-          <label className="bw-label">Cancellation Reason (Optional)</label>
+          <label htmlFor="cancel-reason-input" className="bw-label">Cancellation Reason (Optional)</label>
           <textarea
+            id="cancel-reason-input"
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}

@@ -71,7 +71,9 @@ export function PortalWelcomeBanner({
   rightBadge,
   tags = [],
   variant = 'user',
+  headingAs = 'h1',
 }) {
+  const Heading = headingAs;
   const gradClass =
     variant === 'admin'
       ? 'from-[#06382B] via-[#075148] to-[#0B6F74]'
@@ -93,7 +95,7 @@ export function PortalWelcomeBanner({
           <div className="text-[11px] font-bold uppercase tracking-wider text-teal-100/90">
             {eyebrow}
           </div>
-          <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">{title}</h2>
+          <Heading className="text-xl sm:text-2xl font-extrabold tracking-tight">{title}</Heading>
           {subtitle && <p className="text-xs sm:text-sm text-teal-50/90">{subtitle}</p>}
         </div>
 
@@ -171,7 +173,18 @@ export function AqiRingGauge({ aqi, category, primaryPollutant = null }) {
 
   return (
     <div className="relative h-28 w-28 flex items-center justify-center shrink-0">
-      <svg className="h-28 w-28 -rotate-90" viewBox="0 0 112 112">
+      <svg
+        className="h-28 w-28 -rotate-90"
+        viewBox="0 0 112 112"
+        role="img"
+        aria-label={
+          hasAqi
+            ? `CPCB AQI ${aqi}, category ${category || 'Unavailable'}`
+            : hasPrimary
+              ? `${primaryPollutant.pollutant} reading ${formatConcentration(rawPrimary)}`
+              : 'Official AQI unavailable'
+        }
+      >
         <circle cx="56" cy="56" r={r} fill="none" stroke="#E2E8F0" strokeWidth="10" />
         <circle
           cx="56"
@@ -340,7 +353,11 @@ export function LoadingSkeleton({ rows = 3 }) {
 export function ErrorBanner({ message, onRetry }) {
   if (!message) return null;
   return (
-    <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 flex flex-wrap items-center justify-between gap-3">
+    <div
+      role="alert"
+      aria-live="assertive"
+      className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 flex flex-wrap items-center justify-between gap-3"
+    >
       <div className="flex items-center gap-2.5">
         <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
         <span>{message}</span>

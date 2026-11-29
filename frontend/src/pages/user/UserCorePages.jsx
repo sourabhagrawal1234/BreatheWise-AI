@@ -1,21 +1,12 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Bot,
   MapPin,
-  Users,
-  CalendarClock,
-  Sparkles,
   Trash2,
   Star,
   Plus,
   RefreshCw,
-  Activity,
-  Megaphone,
-  FileText,
 } from 'lucide-react';
-
-const Pm25AreaTrendChart = lazy(() => import('../../components/charts/Pm25AreaTrendChart.jsx'));
 import { api, getApiErrorMessage } from '../../services/api.js';
 import { LocationAutocomplete } from '../../components/common/LocationAutocomplete.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -23,7 +14,6 @@ import { useToast } from '../../context/ToastContext.jsx';
 import {
   usePageTitle,
   PortalWelcomeBanner,
-  StatTile,
   AqiBadge,
   FreshnessBadge,
   SourceTypeBadge,
@@ -45,6 +35,11 @@ import {
   PriorityPollutantCards,
   EmbeddedMonitoringMap,
 } from '../../components/dashboard/EnvironmentalDashboardPanels.jsx';
+import {
+  DashboardKpiGrid,
+  DashboardTrendAndActions,
+  DashboardSavedPlacesCard,
+} from '../../components/dashboard/DashboardOverviewSections.jsx';
 
 const DASHBOARD_CITY_STORAGE_PREFIX = 'bw_dashboard_city_v1:';
 const dashboardSnapshotCache = new Map();
@@ -443,6 +438,7 @@ export function UserDashboardPage() {
       <ErrorBanner message={combinedError} onRetry={() => loadDashboard(true)} />
 
       <PortalWelcomeBanner
+        headingAs="h2"
         eyebrow="YOUR DAILY OVERVIEW"
         title={`Good day, ${user?.name || 'Member'}`}
         subtitle="Here's what's happening with the air around your saved location."
@@ -496,181 +492,30 @@ export function UserDashboardPage() {
         <PriorityPollutantCards entry={airData} />
       )}
 
-      {/* 4 KPI Stat Tiles */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {(() => {
-          const pm25Tile = latest?.pollutants?.find((p) => p.pollutant === 'PM2.5') || latest?.pollutants?.[0] || null;
-          return (
-            <StatTile
-              icon={Activity}
-              iconBg="bg-emerald-50 text-[#064E3B]"
-              topNote={
-                aqiLoading && !airData
-                  ? 'Fetching live/cached station...'
-                  : hasOfficialAqi
-                    ? `Official CPCB · ${latest.aqiCategory}`
-                    : latestAqi !== null
-                      ? `Calculated Indian AQI (${latest?.aqiResult?.aqiCategory || ''})`
-                      : 'Official AQI unavailable'
-              }
-              value={
-                aqiLoading && !airData
-                  ? '...'
-                  : latestAqi ??
-                    (pm25Tile ? formatConcentration(pm25Tile.avg ?? pm25Tile.value) : 'Unavailable')
-              }
-              label={
-                aqiLoading && !airData
-                  ? 'Loading latest reading'
-                  : hasOfficialAqi
-                    ? 'Latest official CPCB AQI'
-                    : latestAqi !== null
-                      ? 'Calculated Indian AQI (CPCB methodology)'
-                      : pm25Tile
-                        ? `${pm25Tile.pollutant} Reading · Official AQI unavailable`
-                        : 'Official AQI unavailable'
-              }
-            />
-          );
-        })()}
-        <StatTile
-          icon={MapPin}
-          iconBg="bg-teal-50 text-[#0F8A7B]"
-          topNote={locations.map((l) => l.city).slice(0, 2).join(' · ') || 'None'}
-          value={locations.length}
-          label="Saved locations"
-        />
-        <StatTile
-          icon={Megaphone}
-          iconBg="bg-amber-50 text-amber-600"
-          topNote="Review relevance"
-          value={advisoriesLoading ? '...' : advisories.length}
-          label="Active advisories"
-        />
-        <StatTile
-          icon={Sparkles}
-          iconBg="bg-emerald-50 text-emerald-700"
-          topNote="Recent activity"
-          value={recsLoading ? '...' : recommendations.length}
-          label="Saved recommendations"
-        />
-      </div>
+      <DashboardKpiGrid
+        airData={airData}
+        aqiLoading={aqiLoading}
+        hasOfficialAqi={hasOfficialAqi}
+        latest={latest}
+        latestAqi={latestAqi}
+        locations={locations}
+        advisories={advisories}
+        advisoriesLoading={advisoriesLoading}
+        recommendations={recommendations}
+        recsLoading={recsLoading}
+      />
 
-      <div className="grid lg:grid-cols-12 gap-6">
-        {/* Area Trend Chart */}
-        <div className="lg:col-span-7 bw-card-accent p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-base text-[#06382B]">Air around your location</h3>
-            <Link to="/dashboard/air-quality" className="text-xs font-semibold text-[#0F8A7B] hover:underline">
-              View air quality →
-            </Link>
-          </div>
-          {(aqiLoading && !airData) || (historyLoading && chartData.length === 0) ? (
-            <LoadingSkeleton rows={2} />
-          ) : chartData.length > 1 ? (
-            <Suspense fallback={<LoadingSkeleton rows={2} />}>
-              <Pm25AreaTrendChart data={chartData} gradientId="dashTealGrad" heightClass="h-56" />
-            </Suspense>
-          ) : (
-            <p className="text-xs text-slate-500 py-10 text-center">
-              Trend points appear as readings accumulate for {preferredCity || 'your location'}.
-            </p>
-          )}
-        </div>
+      <DashboardTrendAndActions
+        airData={airData}
+        aqiLoading={aqiLoading}
+        historyLoading={historyLoading}
+        chartData={chartData}
+        preferredCity={preferredCity}
+        latest={latest}
+        family={family}
+      />
 
-        {/* Guidance + Quick Actions */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="bw-card-accent p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm text-[#06382B]">Your guidance today</h3>
-              <Link to="/dashboard/daily-routine" className="text-xs font-semibold text-[#0F8A7B] hover:underline">
-                Open daily planner →
-              </Link>
-            </div>
-            <div className="space-y-2 text-xs">
-              <div className="rounded-xl bg-[#F4F9F7] border border-emerald-100 p-3 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="font-bold text-[#06382B]">Check local conditions first</div>
-                  {airData && <FreshnessBadge freshness={latest?.freshness} />}
-                </div>
-                {airData && (
-                  <div className="flex flex-wrap gap-1.5">
-                    <SourceLabelBadge entry={airData} />
-                    <SourceTypeBadge entry={airData} />
-                  </div>
-                )}
-                <p className="text-slate-600 mt-0.5 tabular-nums">
-                  Observed Timestamp: {formatTimestamp(latest?.observedAt || latest?.measurementTime)} · Fetched:{' '}
-                  {formatTimestamp(latest?.fetchedAt || latest?.fetchTime)}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#F4F9F7] border border-emerald-100 p-3">
-                <div className="font-bold text-[#06382B]">Family safety profile</div>
-                <p className="text-slate-600 mt-0.5">
-                  Household size {family?.householdSize || 1} ·{' '}
-                  {family?.childrenPresent ? 'Children precautions active' : 'Standard profile'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bw-card-accent p-5 space-y-3">
-            <h3 className="font-bold text-sm text-[#06382B]">Quick actions</h3>
-            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 text-xs">
-              {[
-                { icon: Bot, title: 'Ask AI', sub: 'Understand a reading', to: '/dashboard/assistant' },
-                { icon: CalendarClock, title: 'Daily plan', sub: 'Review routines', to: '/dashboard/daily-routine' },
-                { icon: Users, title: 'Family', sub: 'Manage preferences', to: '/dashboard/family' },
-                { icon: FileText, title: 'Reports', sub: 'View saved reports', to: '/dashboard/reports' },
-              ].map((qa) => {
-                const Icon = qa.icon;
-                return (
-                  <Link
-                    key={qa.title}
-                    to={qa.to}
-                    className="rounded-xl border border-slate-200 p-3 hover:border-[#0F8A7B] hover:bg-[#F4F9F7] transition"
-                  >
-                    <Icon className="h-4 w-4 text-[#0F8A7B] mb-1.5" />
-                    <div className="font-bold text-[#06382B]">{qa.title}</div>
-                    <div className="text-[11px] text-slate-500">{qa.sub}</div>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Saved Places */}
-      <div className="bw-card-accent p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-base text-[#06382B]">Your saved places</h3>
-          <Link to="/dashboard/locations" className="text-xs font-semibold text-[#0F8A7B] hover:underline">
-            Manage locations →
-          </Link>
-        </div>
-        {locations.length === 0 ? (
-          <p className="text-xs text-slate-500">No saved locations yet.</p>
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {locations.map((loc) => (
-              <Link
-                key={loc._id}
-                to={`/air-quality?city=${encodeURIComponent(loc.city)}`}
-                className="rounded-xl border border-slate-200 p-3.5 flex items-center justify-between gap-2 hover:border-[#0F8A7B]"
-              >
-                <div className="min-w-0">
-                  <div className="font-bold text-sm text-[#06382B] truncate">{loc.label}</div>
-                  <div className="text-xs text-slate-500 truncate">
-                    {loc.city}{loc.isDefault ? ' · Default location' : ''}
-                  </div>
-                </div>
-                <span className="text-xs font-semibold text-[#0F8A7B] shrink-0">View →</span>
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
+      <DashboardSavedPlacesCard locations={locations} />
     </div>
   );
 }
@@ -1071,6 +916,7 @@ export function MyLocationsPage() {
   return (
     <div className="space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="LOCATION WORKSPACE"
         title="Your places, all in one view"
         subtitle="Keep the cities and stations that matter close at hand."
@@ -1091,8 +937,9 @@ export function MyLocationsPage() {
 
       <form onSubmit={handleAdd} className="bw-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
         <div>
-          <label className="bw-label">Label</label>
+          <label htmlFor="saved-loc-label" className="bw-label">Label</label>
           <input
+            id="saved-loc-label"
             type="text"
             required
             value={form.label}
@@ -1102,8 +949,9 @@ export function MyLocationsPage() {
           />
         </div>
         <div>
-          <label className="bw-label">City</label>
+          <label htmlFor="saved-loc-city" className="bw-label">City</label>
           <LocationAutocomplete
+            id="saved-loc-city"
             mode="city"
             required
             value={form.city}
@@ -1121,8 +969,9 @@ export function MyLocationsPage() {
           />
         </div>
         <div>
-          <label className="bw-label">State</label>
+          <label htmlFor="saved-loc-state" className="bw-label">State</label>
           <LocationAutocomplete
+            id="saved-loc-state"
             mode="state"
             value={form.state}
             onChange={(val) => setForm({ ...form, state: val })}
@@ -1274,6 +1123,7 @@ export function FamilyProfilePage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="HOUSEHOLD WELLBEING"
         title="Family Safety Preferences"
         subtitle="Tailor daily guidance without entering medical diagnosis or clinical records."
@@ -1283,8 +1133,9 @@ export function FamilyProfilePage() {
       <ErrorBanner message={error} />
       <form onSubmit={handleSave} className="bw-card-accent p-6 space-y-4">
         <div>
-          <label className="bw-label">Household Size</label>
+          <label htmlFor="family-household-size" className="bw-label">Household Size</label>
           <input
+            id="family-household-size"
             type="number"
             min={1}
             max={25}
@@ -1315,8 +1166,9 @@ export function FamilyProfilePage() {
           ))}
         </div>
         <div>
-          <label className="bw-label">General Household Requirements (Optional)</label>
+          <label htmlFor="family-general-requirements" className="bw-label">General Household Requirements (Optional)</label>
           <textarea
+            id="family-general-requirements"
             rows={3}
             value={form.generalRequirements}
             onChange={(e) => setForm({ ...form, generalRequirements: e.target.value })}

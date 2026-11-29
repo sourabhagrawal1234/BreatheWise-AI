@@ -114,6 +114,7 @@ export function RecommendationsPage() {
   return (
     <div className="space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="YOUR WELLBEING"
         title="My Recommendations"
         subtitle="Explainable guidance linked to available station measurements and family preferences."
@@ -287,6 +288,7 @@ export function HistoricalAnalyticsPage() {
   return (
     <div className="space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="ANALYTICS"
         title="Historical Pollutant Analytics"
         subtitle={`Your ${entitlements?.planName || 'Free Plan'} allows up to ${
@@ -384,6 +386,7 @@ export function SavedReportsPage() {
   return (
     <div className="space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="REPORTS"
         title="Saved Air Quality Reports"
         subtitle="Generate structured air quality summaries with source attribution and limitations."
@@ -577,8 +580,9 @@ export function NotificationSettingsPage() {
           Enable email alerts (when SMTP is configured)
         </label>
         <div>
-          <label className="bw-label">Alert Frequency</label>
+          <label htmlFor="notif-alert-frequency" className="bw-label">Alert Frequency</label>
           <select
+            id="notif-alert-frequency"
             value={settings.frequency || 'immediate'}
             onChange={(e) => setSettings({ ...settings, frequency: e.target.value })}
             className="bw-input"
@@ -638,8 +642,9 @@ export function ProfilePage() {
       <ErrorBanner message={error} />
       <form onSubmit={save} className="bw-card-accent p-6 space-y-4">
         <div>
-          <label className="bw-label">Full Name</label>
+          <label htmlFor="profile-full-name" className="bw-label">Full Name</label>
           <input
+            id="profile-full-name"
             type="text"
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -648,13 +653,14 @@ export function ProfilePage() {
           />
         </div>
         <div>
-          <label className="bw-label">Email Address</label>
-          <input type="email" value={email} disabled className="bw-input bg-slate-50" />
+          <label htmlFor="profile-email-address" className="bw-label">Email Address</label>
+          <input id="profile-email-address" type="email" value={email} disabled className="bw-input bg-slate-50" />
         </div>
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="bw-label">Preferred City</label>
+            <label htmlFor="profile-preferred-city" className="bw-label">Preferred City</label>
             <LocationAutocomplete
+              id="profile-preferred-city"
               mode="city"
               value={form.preferredCity}
               onChange={(val) => setForm({ ...form, preferredCity: val })}
@@ -663,8 +669,9 @@ export function ProfilePage() {
             />
           </div>
           <div>
-            <label className="bw-label">Preferred Language</label>
+            <label htmlFor="profile-preferred-language" className="bw-label">Preferred Language</label>
             <select
+              id="profile-preferred-language"
               value={form.preferredLanguage}
               onChange={(e) => setForm({ ...form, preferredLanguage: e.target.value })}
               className="bw-input"
@@ -873,8 +880,9 @@ export function SupportPage() {
       <form onSubmit={submit} className="bw-card-accent p-6 space-y-4">
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="bw-label">Category</label>
+            <label htmlFor="support-category" className="bw-label">Category</label>
             <select
+              id="support-category"
               value={form.category}
               onChange={(e) => setForm({ ...form, category: e.target.value })}
               className="bw-input"
@@ -887,8 +895,9 @@ export function SupportPage() {
             </select>
           </div>
           <div>
-            <label className="bw-label">Subject</label>
+            <label htmlFor="support-subject" className="bw-label">Subject</label>
             <input
+              id="support-subject"
               type="text"
               required
               value={form.subject}
@@ -898,8 +907,9 @@ export function SupportPage() {
           </div>
         </div>
         <div>
-          <label className="bw-label">Description</label>
+          <label htmlFor="support-description" className="bw-label">Description</label>
           <textarea
+            id="support-description"
             rows={3}
             required
             value={form.description}

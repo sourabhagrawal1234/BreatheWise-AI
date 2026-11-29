@@ -24,6 +24,10 @@ import {
   EmbeddedMonitoringMap,
   PersonalizedAiAndLifestyleHub,
 } from '../../components/dashboard/EnvironmentalDashboardPanels.jsx';
+import { LiveSourceMetadataStrip } from '../../components/airQuality/LiveSourceMetadataStrip.jsx';
+import { PollutantConcentrationTable } from '../../components/airQuality/PollutantConcentrationTable.jsx';
+import { SourceComparisonSection } from '../../components/airQuality/SourceComparisonSection.jsx';
+import { ProviderStationsSection } from '../../components/airQuality/ProviderStationsSection.jsx';
 import {
   usePageTitle,
   PageBanner,
@@ -32,8 +36,6 @@ import {
   AqiBadge,
   FreshnessBadge,
   SourceTypeBadge,
-  SourceLabelBadge,
-  MeasurementStatusBadge,
   LoadingSkeleton,
   ErrorBanner,
   EmptyState,
@@ -41,12 +43,9 @@ import {
 import {
   formatTimestamp,
   formatConcentration,
-  formatAgeMinutes,
-  getActionableQualityFlags,
   getSourceTypeDetails,
 } from '../../utils/aqiHelpers.js';
 
-const Pm25AreaTrendChart = lazy(() => import('../../components/charts/Pm25AreaTrendChart.jsx'));
 const AirQualityNetworkMap = lazy(() => import('../../components/maps/AirQualityNetworkMap.jsx'));
 const StationHistoryLineChart = lazy(() => import('../../components/charts/StationHistoryLineChart.jsx'));
 
@@ -246,6 +245,8 @@ export function LiveAirQualityPage() {
       {/* Search & Filter Bar */}
       <form onSubmit={handleSubmit} className="bw-card p-4 grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
         <LocationAutocomplete
+          id="live-aqi-city-input"
+          ariaLabel="Search city"
           mode="city"
           value={city}
           onChange={setCity}
@@ -254,18 +255,26 @@ export function LiveAirQualityPage() {
           placeholder="City (e.g., Gwalior, Indore)"
         />
         <LocationAutocomplete
+          id="live-aqi-state-input"
+          ariaLabel="Filter by state"
           mode="state"
           value={stateFilter}
           onChange={setStateFilter}
           placeholder="State (e.g., Madhya Pradesh)"
         />
-        <select value={provider} onChange={(e) => setProvider(e.target.value)} className="bw-input">
+        <select
+          aria-label="Filter data source"
+          value={provider}
+          onChange={(e) => setProvider(e.target.value)}
+          className="bw-input"
+        >
           <option value="all">All Sources</option>
           <option value="cpcb">CPCB / data.gov.in</option>
           <option value="openaq">OpenAQ v3</option>
           <option value="open-meteo">Open-Meteo (Atmospheric)</option>
         </select>
         <select
+          aria-label="Select monitoring station"
           value={selectedStationKey}
           onChange={(e) => setSelectedStationKey(e.target.value)}
           className="bw-input"
@@ -430,530 +439,25 @@ export function LiveAirQualityPage() {
           </div>
 
           {/* Dedicated Source, Model & Timestamp Metadata Strip */}
-          {selectedEntry && selectedSourceDetails && (
-            <div className="bw-card-accent p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <SourceLabelBadge entry={selectedEntry} />
-                  <SourceTypeBadge entry={selectedEntry} />
-                  <MeasurementStatusBadge entry={selectedEntry} />
-                  <FreshnessBadge freshness={selectedEntry.latestMeasurement?.freshness} />
-                </div>
-                <AqiBadge
-                  aqi={selectedEntry.latestMeasurement?.officialAqi}
-                  category={selectedEntry.latestMeasurement?.aqiCategory}
-                  aqiResult={selectedEntry.latestMeasurement?.aqiResult}
-                />
-              </div>
-
-              <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs bg-[#F7FBFA] border border-teal-100 rounded-2xl p-3.5">
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Data Provider</div>
-                  <div className="font-bold text-[#06382B] mt-0.5">{selectedSourceDetails.dataProvider}</div>
-                  {selectedSourceDetails.locationId && (
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      Location #{selectedSourceDetails.locationId}
-                      {selectedSourceDetails.stationOwnerName
-                        ? ` · ${selectedSourceDetails.stationOwnerName}`
-                        : ''}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Data Type</div>
-                  <div className="font-bold text-[#06382B] mt-0.5">{selectedSourceDetails.dataTypeLabel}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    {selectedSourceDetails.temporalResolution}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400">
-                    {selectedSourceDetails.modelType ? 'Model Type & Resolution' : 'Spatial Resolution'}
-                  </div>
-                  <div className="font-semibold text-[#06382B] mt-0.5">
-                    {selectedSourceDetails.modelType
-                      ? `${selectedSourceDetails.modelType} · ${selectedSourceDetails.spatialResolution}`
-                      : selectedSourceDetails.spatialResolution}
-                    {selectedSourceDetails.elevationMeters !== null
-                      ? ` (${selectedSourceDetails.elevationMeters}m elev.)`
-                      : ''}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Fetched Timestamp</div>
-                  <div className="font-semibold text-[#06382B] mt-0.5 tabular-nums">
-                    {formatTimestamp(selectedSourceDetails.fetchedTimestamp)}
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    {selectedSourceDetails.isModelled ? 'Model retrieval time' : 'API retrieval time'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400">
-                    {selectedSourceDetails.validTimestampLabel}
-                  </div>
-                  <div className="font-semibold text-[#06382B] mt-0.5 tabular-nums">
-                    {formatTimestamp(selectedSourceDetails.validTimestamp)}
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    {formatAgeMinutes(selectedEntry.latestMeasurement?.freshnessDetails?.ageMinutes)}
-                  </div>
-                </div>
-              </div>
-
-              {selectedEntry.latestMeasurement?.freshnessDetails?.reason && (
-                <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 px-1">
-                  <span>
-                    <strong>Freshness Evaluation:</strong>{' '}
-                    {selectedEntry.latestMeasurement.freshnessDetails.reason}
-                  </span>
-                  <span className="text-slate-400">
-                    Thresholds: Fresh ≤{' '}
-                    {selectedEntry.latestMeasurement.freshnessDetails.thresholds?.freshMinutes ?? 90}m ·
-                    Delayed ≤{' '}
-                    {selectedEntry.latestMeasurement.freshnessDetails.thresholds?.delayedMinutes ?? 360}m
-                  </span>
-                </div>
-              )}
-
-              {(() => {
-                const actionableFlags = getActionableQualityFlags(selectedEntry.latestMeasurement?.qualityFlags);
-                return actionableFlags.length > 0 ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[11px] text-amber-950 space-y-1">
-                    <div className="font-bold">Data Quality Notes (Preserved Raw Data — Not Modified)</div>
-                    <ul className="list-disc pl-4 space-y-0.5">
-                      {actionableFlags.map((flag) => (
-                        <li key={flag}>{flag}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null;
-              })()}
-
-              {/* AQI Source & Sufficiency Breakdown (Official vs Calculated vs Unavailable) */}
-              {selectedEntry.latestMeasurement?.aqiResult && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-xs space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-[#06382B]">
-                      AQI Status:{' '}
-                      {selectedEntry.latestMeasurement.aqiResult.aqiSourceType === 'official_cpcb'
-                        ? 'A. Official CPCB AQI'
-                        : selectedEntry.latestMeasurement.aqiResult.aqiSourceType === 'calculated_cpcb_methodology'
-                          ? 'B. Calculated Indian AQI (CPCB methodology)'
-                          : 'C. AQI unavailable – insufficient valid pollutant data'}
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      Method: {selectedEntry.latestMeasurement.aqiResult.calculationMethod}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-4 text-[11px] text-slate-600">
-                    <span>
-                      <strong>Value:</strong>{' '}
-                      {selectedEntry.latestMeasurement.aqiResult.aqiValue ?? 'Unavailable'}
-                    </span>
-                    <span>
-                      <strong>Category:</strong> {selectedEntry.latestMeasurement.aqiResult.aqiCategory}
-                    </span>
-                    {selectedEntry.latestMeasurement.aqiResult.dominantPollutant && (
-                      <span>
-                        <strong>Dominant Pollutant:</strong>{' '}
-                        {selectedEntry.latestMeasurement.aqiResult.dominantPollutant}
-                      </span>
-                    )}
-                    <span>
-                      <strong>Observation Time:</strong> {formatTimestamp(selectedSourceDetails.validTimestamp)}
-                    </span>
-                    <span>
-                      <strong>Source:</strong> {selectedSourceDetails.sourceBadgeLabel}
-                    </span>
-                  </div>
-                  {selectedEntry.latestMeasurement.aqiResult.sufficiencyReason && (
-                    <div className="text-[11px] text-slate-500">
-                      {selectedEntry.latestMeasurement.aqiResult.sufficiencyReason}
-                    </div>
-                  )}
-                  {(selectedEntry.latestMeasurement.aqiResult.subIndices || []).length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {selectedEntry.latestMeasurement.aqiResult.subIndices.map((s) => (
-                        <span
-                          key={s.pollutant}
-                          className="rounded-md border border-teal-200 bg-white px-2 py-0.5 text-[11px] text-[#06382B]"
-                        >
-                          {s.pollutant} Sub-Index: <strong>{s.subIndex}</strong> ({s.category})
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+          <LiveSourceMetadataStrip entry={selectedEntry} sourceDetails={selectedSourceDetails} />
 
           {/* Pollutant Overview Table + Measurement Trend AreaChart */}
-          <div className="grid lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-7 bw-card-accent p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-[#06382B]">Pollutant concentrations</h2>
-                  <p className="text-[11px] text-slate-500">
-                    {selectedSourceDetails?.isModelled
-                      ? 'Showing Modelled Atmospheric Estimates from Open-Meteo (not physical ground station observations).'
-                      : 'Preserved raw units from source observation.'}
-                  </p>
-                </div>
-                {selectedEntry && (
-                  <Link
-                    to={`/stations/${encodeURIComponent(selectedEntry.station.stationKey)}`}
-                    className="text-xs font-semibold text-[#0F8A7B] hover:underline"
-                  >
-                    Source details →
-                  </Link>
-                )}
-              </div>
+          <PollutantConcentrationTable
+            entry={selectedEntry}
+            sourceDetails={selectedSourceDetails}
+            trendData={trendData}
+          />
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[600px]">
-                  <thead className="bg-[#F3FAF8] text-slate-500 uppercase">
-                    <tr>
-                      <th className="px-3 py-2.5 rounded-l-lg">Pollutant</th>
-                      <th className="px-3 py-2.5">Value (Avg)</th>
-                      <th className="px-3 py-2.5">Unit</th>
-                      <th className="px-3 py-2.5">Source</th>
-                      <th className="px-3 py-2.5">Min</th>
-                      <th className="px-3 py-2.5">Max</th>
-                      <th className="px-3 py-2.5 rounded-r-lg">Data Type</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(selectedEntry?.latestMeasurement?.pollutants || []).length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="px-3 py-6 text-center text-slate-500">
-                          No pollutant readings available for this selection.
-                        </td>
-                      </tr>
-                    ) : (
-                      (selectedEntry?.latestMeasurement?.pollutants || []).map((p, idx) => (
-                        <tr key={`${p.pollutant}-${p.unit}-${idx}`}>
-                          <td className="px-3 py-3 font-bold text-[#06382B]">
-                            {p.pollutant}
-                            {p.sensorId && (
-                              <span className="block text-[10px] font-normal text-slate-400">
-                                Sensor #{p.sensorId}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 font-semibold tabular-nums">{formatConcentration(p.avg ?? p.value)}</td>
-                          <td className="px-3 py-3 text-slate-600">
-                            {p.unit}
-                            {p.conversionNote && /unverified|omitted|converted|omits/i.test(p.conversionNote) && (
-                              <span className="block text-[10px] text-amber-700 font-normal">
-                                {p.conversionNote}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-slate-600">
-                            {selectedSourceDetails?.sourceBadgeLabel || selectedSourceDetails?.dataProvider}
-                          </td>
-                          <td className="px-3 py-3 text-slate-600 tabular-nums">
-                            {p.min !== null && p.min !== undefined ? formatConcentration(p.min) : '—'}
-                          </td>
-                          <td className="px-3 py-3 text-slate-600 tabular-nums">
-                            {p.max !== null && p.max !== undefined ? formatConcentration(p.max) : '—'}
-                          </td>
-                          <td className="px-3 py-3">
-                            <span
-                              className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                                selectedSourceDetails?.badgeClass || ''
-                              }`}
-                            >
-                              {selectedSourceDetails?.shortTag}
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 space-y-5">
-              <div className="bw-card-accent p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold text-[#06382B]">
-                    {selectedSourceDetails?.isModelled ? 'Modelled grid trend' : 'Historical & Measurement Trend'}
-                  </h2>
-                  <span className="text-[11px] text-slate-500">
-                    {selectedSourceDetails?.isModelled ? 'Hourly model slots' : 'Recorded history'}
-                  </span>
-                </div>
-                {trendData.length > 1 ? (
-                  <Suspense fallback={<LoadingSkeleton rows={2} />}>
-                    <Pm25AreaTrendChart data={trendData} gradientId="bwTealGrad" heightClass="h-48" />
-                  </Suspense>
-                ) : (
-                  <p className="text-xs text-slate-500 py-8 text-center">
-                    Time-series points build as repeated readings or hourly slots are recorded.
-                  </p>
-                )}
-              </div>
-
-              <div className="bw-card-accent p-5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#06382B]">Data separation guarantee</h3>
-                  <Link to="/data-sources" className="text-xs font-semibold text-[#0F8A7B] hover:underline">
-                    Source details →
-                  </Link>
-                </div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {selectedEntry?.station?.attribution}. Official CPCB AQI is reported strictly from
-                  CPCB/data.gov.in stations and is never generated from OpenAQ or Open-Meteo model
-                  pollutant concentrations.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Data Source Information Panel */}
-          <div className="bw-card p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-bold text-sm text-[#06382B]">Data Source Information</h3>
-              <Link to="/data-sources" className="text-xs font-semibold text-[#0F8A7B] hover:underline">
-                Full methodology →
-              </Link>
-            </div>
-            <div className="grid md:grid-cols-3 gap-4 text-xs text-slate-600">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-1">
-                <div className="font-bold text-[#06382B]">CPCB Ground Station</div>
-                <p>
-                  Official regulatory monitoring stations integrated via data.gov.in. Provides 24h/8h station
-                  records (`min_value`, `avg_value`, `max_value`). Official AQI is displayed only when supplied
-                  or verified under CPCB NAQI methodology.
-                </p>
-              </div>
-              <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3.5 space-y-1">
-                <div className="font-bold text-[#06382B]">OpenAQ Ground Sensor</div>
-                <p>
-                  Physical open monitoring sensor streams preserving exact parameter units (`ppb`, `ppm`, `µg/m³`)
-                  and sensor IDs without combining disparate sensors or generating fake composite AQI values.
-                </p>
-              </div>
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-1">
-                <div className="font-bold text-[#06382B]">CAMS Modelled Estimate</div>
-                <p>
-                  Gridded atmospheric model estimates from Open-Meteo / ECMWF CAMS Global (~0.4° / 45 km spatial
-                  resolution). Never equated with ground station measurements or official CPCB AQI.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Data Source Comparison (Strictly Non-Averaged) */}
-          <div className="bw-card overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 bg-[#F3FAF8] flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-bold text-sm text-[#06382B]">
-                  Data Source Comparison (Never Merged or Averaged)
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Regulatory CPCB AQI, ground monitoring sensors (OpenAQ), and modelled grid estimates
-                  (Open-Meteo / CAMS Global) measure different scopes and are presented separately.
-                </p>
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[680px]">
-                <thead className="bg-slate-50 text-slate-600 uppercase">
-                  <tr>
-                    <th className="px-4 py-2.5">Source</th>
-                    <th className="px-4 py-2.5">Data Category</th>
-                    <th className="px-4 py-2.5">Spatial Scale</th>
-                    <th className="px-4 py-2.5">Official CPCB AQI</th>
-                    <th className="px-4 py-2.5">Sample Pollutant Range / Reading</th>
-                    <th className="px-4 py-2.5">Freshness / Model Recency</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {[
-                    {
-                      label: '1. CPCB / data.gov.in',
-                      category: 'Official Indian AQI Station',
-                      scale: 'Fixed regulatory station',
-                      entries: cpcbItems,
-                    },
-                    {
-                      label: '2. OpenAQ v3',
-                      category: 'Ground Monitoring Sensor Observation',
-                      scale: 'Point physical sensor',
-                      entries: openaqItems,
-                    },
-                    {
-                      label: '3. Open-Meteo / CAMS Global',
-                      category: 'Modelled Atmospheric Estimate',
-                      scale: 'Approximately 0.4° / 45 km grid',
-                      entries: openMeteoItems,
-                    },
-                  ].map((row) => {
-                    const first = row.entries[0] || null;
-                    const firstPm25 = first?.latestMeasurement?.pollutants?.find(
-                      (p) => p.pollutant === 'PM2.5'
-                    );
-                    const firstAqi = first?.latestMeasurement?.officialAqi;
-                    return (
-                      <tr key={row.label}>
-                        <td className="px-4 py-3 font-bold text-[#06382B]">{row.label}</td>
-                        <td className="px-4 py-3 text-slate-700">{row.category}</td>
-                        <td className="px-4 py-3 text-slate-500">{row.scale}</td>
-                        <td className="px-4 py-3 font-semibold">
-                          {firstAqi !== null && firstAqi !== undefined
-                            ? `AQI ${firstAqi}`
-                            : 'Official AQI unavailable'}
-                        </td>
-                        <td className="px-4 py-3 text-slate-700">
-                          {firstPm25
-                            ? `PM2.5: ${formatConcentration(firstPm25.value)} ${firstPm25.unit} (${row.entries.length} ${
-                                row.entries.length === 1 ? 'source' : 'sources'
-                              })`
-                            : row.entries.length > 0
-                              ? `${row.entries.length} source(s) active`
-                              : 'Unavailable'}
-                        </td>
-                        <td className="px-4 py-3">
-                          {first?.latestMeasurement ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              <FreshnessBadge freshness={first.latestMeasurement.freshness} />
-                              {row.label.startsWith('3.') && (
-                                <MeasurementStatusBadge entry={first} />
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400">Unavailable</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Ground Station-to-Station Comparison (Point Monitors Only — Never Citywide Averages) */}
-          {cpcbItems.length + openaqItems.length >= 2 && (
-            <div className="bw-card overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-100 bg-sky-50/60 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-bold text-sm text-[#06382B]">
-                    Ground Station Comparison (Point Monitors — Not Citywide Average)
-                  </h3>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    Side-by-side comparison of individual physical stations. Each station reflects localized
-                    conditions around that monitoring site only and does NOT represent the entire city or
-                    unmonitored neighborhoods. Readings are never averaged across stations.
-                  </p>
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[760px]">
-                  <thead className="bg-slate-50 text-slate-600 uppercase">
-                    <tr>
-                      <th className="px-4 py-2.5">Station</th>
-                      <th className="px-4 py-2.5">Provider / Owner</th>
-                      <th className="px-4 py-2.5">Observed At (IST)</th>
-                      <th className="px-4 py-2.5">Freshness</th>
-                      <th className="px-4 py-2.5">Official AQI</th>
-                      <th className="px-4 py-2.5">PM2.5 & PM10</th>
-                      <th className="px-4 py-2.5">Gaseous Sensors (Raw Units)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {[...cpcbItems, ...openaqItems].map((entry) => {
-                      const { station, latestMeasurement } = entry;
-                      const sMeta = getSourceTypeDetails(entry);
-                      const pollMap = new Map(
-                        (latestMeasurement?.pollutants || []).map((p) => [p.pollutant, p])
-                      );
-                      const pm25 = pollMap.get('PM2.5');
-                      const pm10 = pollMap.get('PM10');
-                      const gasCodes = ['CO', 'NO', 'NO2', 'NOX', 'SO2', 'O3'];
-                      const gases = gasCodes.map((c) => pollMap.get(c)).filter(Boolean);
-                      return (
-                        <tr key={`compare-${station.stationKey}`} className="align-top hover:bg-slate-50/70">
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-[#06382B]">{station.name}</div>
-                            <div className="text-[11px] text-slate-500">
-                              {sMeta.locationId ? `Location #${sMeta.locationId}` : station.city}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-slate-600">
-                            <div className="font-semibold text-[#06382B]">{sMeta.dataProvider}</div>
-                            <div className="text-[11px] text-slate-500">
-                              {sMeta.stationOwnerName || sMeta.upstreamProviderName || 'Point station'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-slate-700 tabular-nums">
-                            <div>{formatTimestamp(sMeta.validTimestamp)}</div>
-                            <div className="text-[11px] text-slate-400">
-                              Fetched: {formatTimestamp(sMeta.fetchedTimestamp)}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <FreshnessBadge freshness={latestMeasurement?.freshness} />
-                            {latestMeasurement?.freshnessDetails?.ageMinutes !== null &&
-                              latestMeasurement?.freshnessDetails?.ageMinutes !== undefined && (
-                                <div className="text-[11px] text-slate-500 mt-1">
-                                  {formatAgeMinutes(latestMeasurement.freshnessDetails.ageMinutes)}
-                                </div>
-                              )}
-                          </td>
-                          <td className="px-4 py-3 font-semibold text-slate-700">
-                            {latestMeasurement?.officialAqi !== null &&
-                            latestMeasurement?.officialAqi !== undefined
-                              ? `AQI ${latestMeasurement.officialAqi}`
-                              : 'Official AQI unavailable'}
-                          </td>
-                          <td className="px-4 py-3 text-slate-700 space-y-1">
-                            <div>
-                              PM2.5:{' '}
-                              <strong>
-                                {pm25 ? `${formatConcentration(pm25.value)} ${pm25.unit}` : 'Unavailable'}
-                              </strong>
-                            </div>
-                            <div>
-                              PM10:{' '}
-                              <strong>
-                                {pm10 ? `${formatConcentration(pm10.value)} ${pm10.unit}` : 'Unavailable'}
-                              </strong>
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            {gases.length === 0 ? (
-                              <span className="text-slate-400">Unavailable</span>
-                            ) : (
-                              <div className="flex flex-wrap gap-1.5">
-                                {gases.map((g) => (
-                                  <span
-                                    key={g.pollutant}
-                                    className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-[#06382B]"
-                                  >
-                                    {g.pollutant}: <strong>{formatConcentration(g.value)}</strong> {g.unit}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          {/* Data Source Information & Non-Averaged Comparisons */}
+          <SourceComparisonSection
+            cpcbItems={cpcbItems}
+            openaqItems={openaqItems}
+            openMeteoItems={openMeteoItems}
+          />
 
           {/* Strictly Separated Provider Sections: CPCB / OpenAQ / Open-Meteo */}
-          <div className="space-y-4">
-            {[
+          <ProviderStationsSection
+            sections={[
               {
                 key: 'cpcb',
                 title: '1. Official Indian AQI Stations (CPCB / data.gov.in)',
@@ -980,396 +484,8 @@ export function LiveAirQualityPage() {
                 entries: openMeteoItems,
                 emptyMsg: 'No Open-Meteo modelled atmospheric estimates available for this query.',
               },
-            ].map((section) => (
-              <div key={section.key} className="bw-card overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-[#F8FCFB]">
-                  <div>
-                    <h3 className="font-bold text-sm text-[#06382B]">
-                      {section.title} ({section.entries.length})
-                    </h3>
-                    <p className="text-[11px] text-slate-500">{section.subtitle}</p>
-                  </div>
-                </div>
-                {section.entries.length === 0 ? (
-                  <div className="px-5 py-4 text-xs text-slate-500">{section.emptyMsg}</div>
-                ) : (
-                  <div className="space-y-4">
-                    {section.key === 'cpcb' && (
-                      <div className="p-4 sm:p-5 grid lg:grid-cols-3 gap-4 bg-[#F8FCFB] border-b border-slate-100">
-                        {section.entries.map((entry) => {
-                          const { station, latestMeasurement } = entry;
-                          const sMeta = getSourceTypeDetails(entry);
-                          const cpcbPollutants = latestMeasurement?.pollutants || [];
-                          return (
-                            <div
-                              key={`cpcb-card-${station.stationKey}`}
-                              className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm flex flex-col justify-between space-y-3"
-                            >
-                              <div className="space-y-2">
-                                <div className="flex flex-wrap items-start justify-between gap-2">
-                                  <div className="min-w-0 flex-1">
-                                    <h4 className="font-bold text-sm text-[#06382B] break-words">{station.name}</h4>
-                                    <p className="text-[11px] text-slate-500">
-                                      {station.city}
-                                      {station.state ? `, ${station.state}` : ''}
-                                      {Number.isFinite(station.coordinates?.latitude) &&
-                                      Number.isFinite(station.coordinates?.longitude)
-                                        ? ` · (${station.coordinates.latitude.toFixed(4)}, ${station.coordinates.longitude.toFixed(4)})`
-                                        : ''}
-                                    </p>
-                                  </div>
-                                  <AqiBadge
-                                    aqi={latestMeasurement?.officialAqi}
-                                    category={latestMeasurement?.aqiCategory}
-                                    aqiResult={latestMeasurement?.aqiResult}
-                                  />
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <SourceLabelBadge entry={entry} />
-                                  <SourceTypeBadge entry={entry} />
-                                  <FreshnessBadge freshness={latestMeasurement?.freshness} />
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                                  <div>
-                                    <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                      Observed At
-                                    </span>
-                                    <span className="font-semibold text-[#06382B] tabular-nums">
-                                      {latestMeasurement
-                                        ? formatTimestamp(sMeta.validTimestamp)
-                                        : 'No valid measurement'}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                      Fetched At
-                                    </span>
-                                    <span className="font-semibold text-[#06382B] tabular-nums">
-                                      {formatTimestamp(sMeta.fetchedTimestamp)}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                {cpcbPollutants.length === 0 ? (
-                                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
-                                    Station metadata received without valid pollutant readings.
-                                  </div>
-                                ) : (
-                                  <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-[11px]">
-                                      <thead className="text-slate-500 uppercase border-b border-slate-100">
-                                        <tr>
-                                          <th className="py-1.5 pr-2">Pollutant</th>
-                                          <th className="py-1.5 px-1.5">Avg</th>
-                                          <th className="py-1.5 px-1.5">Min</th>
-                                          <th className="py-1.5 px-1.5">Max</th>
-                                          <th className="py-1.5 pl-1.5">Unit</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody className="divide-y divide-slate-100">
-                                        {cpcbPollutants.map((p) => (
-                                          <tr key={`${station.stationKey}-${p.pollutant}`}>
-                                            <td className="py-1.5 pr-2 font-bold text-[#06382B]">{p.pollutant}</td>
-                                            <td className="py-1.5 px-1.5 font-semibold text-[#06382B] tabular-nums">
-                                              {formatConcentration(p.avg ?? p.value)}
-                                            </td>
-                                            <td className="py-1.5 px-1.5 text-slate-600 tabular-nums">
-                                              {p.min !== null && p.min !== undefined
-                                                ? formatConcentration(p.min)
-                                                : '—'}
-                                            </td>
-                                            <td className="py-1.5 px-1.5 text-slate-600 tabular-nums">
-                                              {p.max !== null && p.max !== undefined
-                                                ? formatConcentration(p.max)
-                                                : '—'}
-                                            </td>
-                                            <td className="py-1.5 pl-1.5 text-slate-500">{p.unit}</td>
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                )}
-                                {(() => {
-                                  const actionableFlags = getActionableQualityFlags(latestMeasurement?.qualityFlags);
-                                  return actionableFlags.length > 0 ? (
-                                    <div className="text-[10px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                                      <strong>Data Quality Notes:</strong>{' '}
-                                      {actionableFlags.join(' · ')}
-                                    </div>
-                                  ) : null;
-                                })()}
-                              </div>
-
-                              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                <span className="text-slate-500">
-                                  {latestMeasurement?.freshnessDetails?.ageMinutes !== null &&
-                                  latestMeasurement?.freshnessDetails?.ageMinutes !== undefined
-                                    ? formatAgeMinutes(latestMeasurement.freshnessDetails.ageMinutes)
-                                    : 'No measurement age'}
-                                </span>
-                                <Link
-                                  to={`/stations/${encodeURIComponent(station.stationKey)}`}
-                                  className="text-[#0F8A7B] font-semibold hover:underline"
-                                >
-                                  Inspect station →
-                                </Link>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {section.key === 'openaq' && (
-                      <div className="p-4 sm:p-5 grid md:grid-cols-2 gap-4 bg-[#F7FBFA] border-b border-slate-100">
-                        {section.entries.map((entry) => {
-                          const { station, latestMeasurement } = entry;
-                          const sMeta = getSourceTypeDetails(entry);
-                          const sensors = latestMeasurement?.pollutants || [];
-                          return (
-                            <div
-                              key={`openaq-card-${station.stationKey}`}
-                              className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm flex flex-col justify-between space-y-3"
-                            >
-                              <div className="space-y-2.5">
-                                <div className="flex flex-wrap items-start justify-between gap-2">
-                                  <div className="min-w-0 flex-1">
-                                    <h4 className="font-bold text-sm text-[#06382B] break-words">{station.name}</h4>
-                                    <p className="text-[11px] text-slate-500">
-                                      {sMeta.locationId ? `Location #${sMeta.locationId}` : station.city}
-                                      {sMeta.stationOwnerName ? ` · ${sMeta.stationOwnerName}` : ''}
-                                    </p>
-                                  </div>
-                                  <FreshnessBadge freshness={latestMeasurement?.freshness} />
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <SourceLabelBadge entry={entry} />
-                                  <SourceTypeBadge entry={entry} />
-                                  <span className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                                    Official AQI unavailable
-                                  </span>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                                  <div>
-                                    <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                      Observed At
-                                    </span>
-                                    <span className="font-semibold text-[#06382B] tabular-nums">
-                                      {formatTimestamp(sMeta.validTimestamp)}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                      Fetched At
-                                    </span>
-                                    <span className="font-semibold text-[#06382B] tabular-nums">
-                                      {formatTimestamp(sMeta.fetchedTimestamp)}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                {sensors.length === 0 ? (
-                                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
-                                    No live sensor readings returned for this OpenAQ station.
-                                  </div>
-                                ) : (
-                                  <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-3 gap-2">
-                                    {sensors.map((p, idx) => (
-                                      <div
-                                        key={`${station.stationKey}-oq-${p.pollutant}-${idx}`}
-                                        className="rounded-xl border border-slate-200 bg-[#FAFDFC] px-2.5 py-2 text-[11px] min-w-0"
-                                      >
-                                        <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-bold min-w-0">
-                                          <span className="text-[#064E3B] shrink-0">{p.pollutant}</span>
-                                          {p.sensorId && <span className="truncate">Sensor #{p.sensorId}</span>}
-                                        </div>
-                                        <div className="mt-0.5 font-extrabold text-[#06382B] tabular-nums">
-                                          {formatConcentration(p.avg ?? p.value)}{' '}
-                                          <span className="text-[10px] font-medium text-slate-500">
-                                            {p.unit}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                <span className="text-slate-500">
-                                  {latestMeasurement?.freshnessDetails?.ageMinutes !== null &&
-                                  latestMeasurement?.freshnessDetails?.ageMinutes !== undefined
-                                    ? formatAgeMinutes(latestMeasurement.freshnessDetails.ageMinutes)
-                                    : 'No measurement age'}
-                                </span>
-                                <Link
-                                  to={`/stations/${encodeURIComponent(station.stationKey)}`}
-                                  className="text-[#0F8A7B] font-semibold hover:underline"
-                                >
-                                  Inspect station →
-                                </Link>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {section.key === 'open-meteo' && (
-                      <div className="p-4 sm:p-5 grid md:grid-cols-2 gap-4 bg-[#F8FAFF] border-b border-indigo-100">
-                        {section.entries.map((entry) => {
-                          const { station, latestMeasurement } = entry;
-                          const sMeta = getSourceTypeDetails(entry);
-                          const modelledVars = latestMeasurement?.pollutants || [];
-                          return (
-                            <div
-                              key={`cams-card-${station.stationKey}`}
-                              className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-sm flex flex-col justify-between space-y-3"
-                            >
-                              <div className="space-y-2.5">
-                                <div className="flex flex-wrap items-start justify-between gap-2">
-                                  <div className="min-w-0 flex-1">
-                                    <h4 className="font-bold text-sm text-[#06382B] break-words">{station.name}</h4>
-                                    <p className="text-[11px] text-slate-500">
-                                      {sMeta.modelType || 'ECMWF CAMS Global'} · {sMeta.spatialResolution}
-                                    </p>
-                                  </div>
-                                  <MeasurementStatusBadge entry={entry} />
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <SourceLabelBadge entry={entry} />
-                                  <FreshnessBadge freshness={latestMeasurement?.freshness} />
-                                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
-                                    Official AQI unavailable
-                                  </span>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                                  <div>
-                                    <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                      Forecast Valid Timestamp
-                                    </span>
-                                    <span className="font-semibold text-[#06382B] tabular-nums">
-                                      {formatTimestamp(sMeta.validTimestamp)}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                      Fetched Timestamp
-                                    </span>
-                                    <span className="font-semibold text-[#06382B] tabular-nums">
-                                      {formatTimestamp(sMeta.fetchedTimestamp)}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                {modelledVars.length > 0 && (
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {modelledVars.map((p, idx) => (
-                                      <span
-                                        key={`${station.stationKey}-cams-${p.pollutant}-${idx}`}
-                                        className="rounded-lg border border-indigo-100 bg-indigo-50/50 px-2.5 py-1 text-[11px] text-[#06382B] tabular-nums"
-                                      >
-                                        {p.pollutant}: <strong>{formatConcentration(p.value)}</strong> {p.unit}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                <span className="text-slate-500">{sMeta.temporalResolution}</span>
-                                <Link
-                                  to={`/stations/${encodeURIComponent(station.stationKey)}`}
-                                  className="text-[#0F8A7B] font-semibold hover:underline"
-                                >
-                                  Inspect model slot →
-                                </Link>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs min-w-[680px]">
-                      <thead className="bg-[#F3FAF8] text-slate-600 uppercase">
-                        <tr>
-                          <th className="px-4 py-3">Location / Grid</th>
-                          <th className="px-4 py-3">Data Type</th>
-                          <th className="px-4 py-3">Official AQI</th>
-                          <th className="px-4 py-3">Status</th>
-                          <th className="px-4 py-3">Freshness</th>
-                          <th className="px-4 py-3">
-                            {section.key === 'open-meteo' ? 'Forecast Valid' : 'Observed At'}
-                          </th>
-                          <th className="px-4 py-3">Fetched At</th>
-                          <th className="px-4 py-3">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {section.entries.map((entry) => {
-                          const { station, latestMeasurement } = entry;
-                          const sMeta = getSourceTypeDetails(entry);
-                          return (
-                            <tr key={station.stationKey} className="hover:bg-teal-50/30">
-                              <td className="px-4 py-3">
-                                <div className="font-bold text-[#06382B]">{station.name}</div>
-                                <div className="text-[11px] text-slate-500">
-                                  {station.city}
-                                  {station.state ? `, ${station.state}` : ''} · {sMeta.spatialResolution}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="flex flex-wrap gap-1">
-                                  <SourceLabelBadge entry={entry} />
-                                  <SourceTypeBadge entry={entry} />
-                                </div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <AqiBadge
-                                  aqi={latestMeasurement?.officialAqi}
-                                  category={latestMeasurement?.aqiCategory}
-                                  aqiResult={latestMeasurement?.aqiResult}
-                                />
-                              </td>
-                              <td className="px-4 py-3">
-                                <MeasurementStatusBadge entry={entry} />
-                              </td>
-                              <td className="px-4 py-3">
-                                <FreshnessBadge freshness={latestMeasurement?.freshness} />
-                              </td>
-                              <td className="px-4 py-3 text-slate-600 tabular-nums">
-                                {formatTimestamp(sMeta.validTimestamp)}
-                              </td>
-                              <td className="px-4 py-3 text-slate-600 tabular-nums">
-                                {formatTimestamp(sMeta.fetchedTimestamp)}
-                              </td>
-                              <td className="px-4 py-3">
-                                <Link
-                                  to={`/stations/${encodeURIComponent(station.stationKey)}`}
-                                  className="text-[#0F8A7B] font-semibold hover:underline"
-                                >
-                                  Details →
-                                </Link>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+            ]}
+          />
 
           {/* Sections 10, 11 & 12: Gemini AI Advisor, Family Routine Planner & Sustainability Impact */}
           <PersonalizedAiAndLifestyleHub
@@ -1733,8 +849,9 @@ export function AirQualityMapPage() {
             </div>
 
             <div>
-              <label className="bw-label">Provider</label>
+              <label htmlFor="map-provider-filter" className="bw-label">Provider</label>
               <select
+                id="map-provider-filter"
                 value={provider}
                 onChange={(e) => setProvider(e.target.value)}
                 className="bw-input"

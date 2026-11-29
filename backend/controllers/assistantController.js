@@ -9,11 +9,11 @@ import { generateCopilotResponse } from '../services/ai/geminiService.js';
 import { searchAirQuality } from '../services/airQuality/airQualityService.js';
 import { getUserEntitlements } from '../services/subscription/entitlementService.js';
 
-export const chatWithAssistant = asyncHandler(async (req, res) => {
-  const { conversationId, message, city, stationId } = req.body;
-  const userId = req.user._id;
-
-  // Enforce fair-use daily AI message quota based on server entitlements
+/**
+ * Verifies the user's daily AI message quota. Throws 429 if the limit is reached.
+ * @returns {{ entitlements, dailyLimit, todayCount }}
+ */
+async function checkDailyQuota(userId) {
   const entitlements = await getUserEntitlements(userId);
   const dailyLimit = entitlements.limits?.maxAiMessagesPerDay || 15;
   const startOfDay = new Date();
@@ -23,7 +23,6 @@ export const chatWithAssistant = asyncHandler(async (req, res) => {
     role: 'user',
     createdAt: { $gte: startOfDay },
   });
-
   if (todayCount >= dailyLimit) {
     throw new AppError(
       `Daily AI Copilot fair-use limit (${dailyLimit} messages/day on ${entitlements.planName}) reached.`,
@@ -31,16 +30,15 @@ export const chatWithAssistant = asyncHandler(async (req, res) => {
       'AI_QUOTA_EXCEEDED'
     );
   }
+  return { entitlements, dailyLimit, todayCount };
+}
 
-  let conversation = null;
-  if (conversationId) {
-    conversation = await Conversation.findOne({ _id: conversationId, userId });
-    if (!conversation) {
-      throw new AppError('Conversation not found', 404, 'CONVERSATION_NOT_FOUND');
-    }
-  }
-
-  // Resolve target city/station from request -> saved default -> profile preferredCity
+/**
+ * Resolves the target city and latest air-quality measurement for the assistant context.
+ * Priority: request params → conversation context → saved default location → profile city.
+ * @returns {{ targetCity, targetStationId, latestMeasurement }}
+ */
+async function resolveLocationContext({ city, stationId, userId, conversation }) {
   const profile = await UserProfile.findOne({ userId }).lean();
   const defaultLoc = await SavedLocation.findOne({ userId, isDefault: true }).lean();
   const targetCity =
@@ -64,26 +62,24 @@ export const chatWithAssistant = asyncHandler(async (req, res) => {
     const live = await searchAirQuality({ city: targetCity, refresh: false });
     latestMeasurement = live.items.find((i) => i.latestMeasurement)?.latestMeasurement || null;
   }
+  return { targetCity, targetStationId, latestMeasurement, profile };
+}
 
-  if (!conversation) {
-    conversation = await Conversation.create({
-      userId,
-      title: message.slice(0, 80),
-      locationContext: {
-        city: targetCity,
-        stationId: latestMeasurement?.stationKey || targetStationId || '',
-        provider: latestMeasurement?.provider || '',
-      },
-    });
-  }
-
-  const history = await Message.find({ conversationId: conversation._id })
-    .sort({ createdAt: 1 })
-    .limit(10)
-    .lean();
-
-  const familyPref = await FamilyPreference.findOne({ userId }).lean();
-
+/**
+ * Saves the user message, calls the Gemini copilot, persists the assistant reply,
+ * and updates the conversation's lastMessageAt timestamp.
+ * @returns {{ userMsgDoc, assistantMsgDoc }}
+ */
+async function persistAssistantExchange({
+  conversation,
+  userId,
+  message,
+  targetCity,
+  latestMeasurement,
+  familyPref,
+  profile,
+  history,
+}) {
   const userMsgDoc = await Message.create({
     conversationId: conversation._id,
     userId,
@@ -115,6 +111,54 @@ export const chatWithAssistant = asyncHandler(async (req, res) => {
 
   conversation.lastMessageAt = new Date();
   await conversation.save();
+  return { userMsgDoc, assistantMsgDoc };
+}
+
+export const chatWithAssistant = asyncHandler(async (req, res) => {
+  const { conversationId, message, city, stationId } = req.body;
+  const userId = req.user._id;
+
+  const { entitlements, dailyLimit, todayCount } = await checkDailyQuota(userId);
+
+  let conversation = null;
+  if (conversationId) {
+    conversation = await Conversation.findOne({ _id: conversationId, userId });
+    if (!conversation) {
+      throw new AppError('Conversation not found', 404, 'CONVERSATION_NOT_FOUND');
+    }
+  }
+
+  const { targetCity, targetStationId, latestMeasurement, profile } =
+    await resolveLocationContext({ city, stationId, userId, conversation });
+
+  if (!conversation) {
+    conversation = await Conversation.create({
+      userId,
+      title: message.slice(0, 80),
+      locationContext: {
+        city: targetCity,
+        stationId: latestMeasurement?.stationKey || targetStationId || '',
+        provider: latestMeasurement?.provider || '',
+      },
+    });
+  }
+
+  const history = await Message.find({ conversationId: conversation._id })
+    .sort({ createdAt: 1 })
+    .limit(10)
+    .lean();
+  const familyPref = await FamilyPreference.findOne({ userId }).lean();
+
+  const { userMsgDoc, assistantMsgDoc } = await persistAssistantExchange({
+    conversation,
+    userId,
+    message,
+    targetCity,
+    latestMeasurement,
+    familyPref,
+    profile,
+    history,
+  });
 
   res.json({
     success: true,
@@ -122,11 +166,7 @@ export const chatWithAssistant = asyncHandler(async (req, res) => {
       conversation,
       userMessage: userMsgDoc,
       assistantMessage: assistantMsgDoc,
-      quota: {
-        usedToday: todayCount + 1,
-        dailyLimit,
-        planName: entitlements.planName,
-      },
+      quota: { usedToday: todayCount + 1, dailyLimit, planName: entitlements.planName },
     },
   });
 });

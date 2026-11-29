@@ -62,7 +62,9 @@ export function AiAssistantPage() {
         const defLoc = locs.find((l) => l.isDefault) || locs[0];
         if (defLoc?.city) setCity(defLoc.city);
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn('[Assistant] Unable to preload saved location:', err?.message || err);
+      });
   }, []);
 
   useEffect(() => {
@@ -340,8 +342,9 @@ export function AiAssistantPage() {
           <div className="bw-card-accent p-4 sm:p-5 space-y-3">
             <h3 className="font-bold text-sm text-[#06382B]">Your context</h3>
             <div>
-              <label className="bw-label">Selected location</label>
+              <label htmlFor="assistant-selected-location" className="bw-label">Selected location</label>
               <LocationAutocomplete
+                id="assistant-selected-location"
                 mode="city"
                 value={city}
                 onChange={setCity}
@@ -438,6 +441,7 @@ export function DailyRoutinePage() {
   return (
     <div className="space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="DAILY PLANNER"
         title="Plan the day with better context"
         subtitle="Build flexible routines around available local conditions and your preferences."
@@ -643,6 +647,7 @@ export function IndoorAssistantPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="INDOOR GUIDANCE"
         title="Indoor Air Assistant"
         subtitle={`Progress: ${completedCount} of ${items.length} household practices saved for today.`}
@@ -936,6 +941,7 @@ export function TravelPlannerPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="LOW-EMISSION MOBILITY"
         title="Travel Planner"
         subtitle="Distances are user-entered; live public transit schedules are never fabricated."
@@ -946,8 +952,9 @@ export function TravelPlannerPage() {
 
       <form onSubmit={evaluateRoute} className="bw-card-accent p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div>
-          <label className="bw-label">Start City</label>
+          <label htmlFor="travel-start-city" className="bw-label">Start City</label>
           <LocationAutocomplete
+            id="travel-start-city"
             mode="city"
             value={form.start}
             onChange={(val) => setForm({ ...form, start: val })}
@@ -956,8 +963,9 @@ export function TravelPlannerPage() {
           />
         </div>
         <div>
-          <label className="bw-label">Destination City</label>
+          <label htmlFor="travel-dest-city" className="bw-label">Destination City</label>
           <LocationAutocomplete
+            id="travel-dest-city"
             mode="city"
             value={form.destination}
             onChange={(val) => setForm({ ...form, destination: val })}
@@ -966,8 +974,9 @@ export function TravelPlannerPage() {
           />
         </div>
         <div>
-          <label className="bw-label">Planned Time Window</label>
+          <label htmlFor="travel-time-window" className="bw-label">Planned Time Window</label>
           <select
+            id="travel-time-window"
             value={form.timePref}
             onChange={(e) => setForm({ ...form, timePref: e.target.value })}
             className="bw-input"
@@ -979,8 +988,9 @@ export function TravelPlannerPage() {
           </select>
         </div>
         <div>
-          <label className="bw-label">Planned Travel Mode</label>
+          <label htmlFor="travel-mode" className="bw-label">Planned Travel Mode</label>
           <select
+            id="travel-mode"
             value={form.mode}
             onChange={(e) => setForm({ ...form, mode: e.target.value })}
             className="bw-input"
@@ -993,8 +1003,9 @@ export function TravelPlannerPage() {
           </select>
         </div>
         <div>
-          <label className="bw-label">Approximate Distance (km)</label>
+          <label htmlFor="travel-distance" className="bw-label">Approximate Distance (km)</label>
           <input
+            id="travel-distance"
             type="number"
             min={1}
             value={form.distanceKm}
@@ -1087,6 +1098,7 @@ export function ImpactCalculatorPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PortalWelcomeBanner
+        headingAs="h1"
         eyebrow="EMISSIONS CALCULATOR"
         title="Environmental Impact Calculator"
         subtitle="Reproducible passenger-km CO2e comparison with transparent emission factors."
@@ -1096,8 +1108,9 @@ export function ImpactCalculatorPage() {
       <ErrorBanner message={error} />
       <form onSubmit={calculate} className="bw-card-accent p-6 grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
         <div>
-          <label className="bw-label">One-way Distance (km)</label>
+          <label htmlFor="impact-distance" className="bw-label">One-way Distance (km)</label>
           <input
+            id="impact-distance"
             type="number"
             min={0.5}
             step={0.5}
@@ -1107,8 +1120,9 @@ export function ImpactCalculatorPage() {
           />
         </div>
         <div>
-          <label className="bw-label">Current Mode</label>
+          <label htmlFor="impact-current-mode" className="bw-label">Current Mode</label>
           <select
+            id="impact-current-mode"
             value={form.currentMode}
             onChange={(e) => setForm({ ...form, currentMode: e.target.value })}
             className="bw-input"
@@ -1120,8 +1134,9 @@ export function ImpactCalculatorPage() {
           </select>
         </div>
         <div>
-          <label className="bw-label">Alternative Mode</label>
+          <label htmlFor="impact-alt-mode" className="bw-label">Alternative Mode</label>
           <select
+            id="impact-alt-mode"
             value={form.alternativeMode}
             onChange={(e) => setForm({ ...form, alternativeMode: e.target.value })}
             className="bw-input"

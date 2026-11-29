@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { MapPin, ChevronDown } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { INDIAN_CITIES, INDIAN_STATES } from '../../data/indianLocations.js';
@@ -15,6 +15,8 @@ function fetchCachedLiveCities() {
 }
 
 export function LocationAutocomplete({
+  id,
+  ariaLabel,
   mode = 'city', // 'city' | 'state'
   value = '',
   onChange,
@@ -27,6 +29,9 @@ export function LocationAutocomplete({
   showIcon = false,
   leftIcon: LeftIcon = null,
 }) {
+  const generatedId = useId();
+  const inputId = id || generatedId;
+  const listboxId = `${inputId}-listbox`;
   const [open, setOpen] = useState(false);
   const [filterActive, setFilterActive] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -162,7 +167,16 @@ export function LocationAutocomplete({
           <LeftIcon className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         )}
         <input
+          id={inputId}
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open && suggestions.length > 0}
+          aria-controls={open && suggestions.length > 0 ? listboxId : undefined}
+          aria-activedescendant={
+            open && suggestions[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined
+          }
+          aria-label={ariaLabel}
           value={value}
           required={required}
           autoComplete="off"
@@ -201,14 +215,24 @@ export function LocationAutocomplete({
 
       {open && suggestions.length > 0 && (
         <ul
+          id={listboxId}
           role="listbox"
+          aria-label={mode === 'state' ? 'State suggestions' : 'City suggestions'}
           className="absolute left-0 right-0 mt-1.5 max-h-60 overflow-y-auto overscroll-contain rounded-2xl border border-teal-100 bg-white py-1.5 shadow-xl z-50 text-left"
         >
-          <li className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <li
+            role="presentation"
+            className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400"
+          >
             {mode === 'state' ? 'Recommended States & UTs' : 'Recommended Cities'}
           </li>
           {suggestions.map((opt, idx) => (
-            <li key={`${opt.city}-${opt.state}`}>
+            <li
+              key={`${opt.city}-${opt.state}`}
+              id={`${listboxId}-opt-${idx}`}
+              role="option"
+              aria-selected={idx === activeIdx}
+            >
               <button
                 type="button"
                 onMouseDown={(e) => {

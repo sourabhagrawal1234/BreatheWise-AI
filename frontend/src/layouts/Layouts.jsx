@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   Leaf,
@@ -42,6 +42,17 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { LocationAutocomplete } from '../components/common/LocationAutocomplete.jsx';
+
+function SkipToContentLink() {
+  return (
+    <a
+      href="#main-content"
+      className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-[#064E3B] focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+    >
+      Skip to main content
+    </a>
+  );
+}
 
 export function BrandLogo({ dark = false }) {
   return (
@@ -111,6 +122,7 @@ export function PublicLayout({ children }) {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <SkipToContentLink />
       <header className="sticky top-0 z-40 border-b border-teal-100/80 bg-white/95 backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
           <BrandLogo />
@@ -166,9 +178,14 @@ export function PublicLayout({ children }) {
               className="relative"
               onMouseEnter={() => setGuidesOpen(true)}
               onMouseLeave={() => setGuidesOpen(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setGuidesOpen(false);
+              }}
             >
               <button
                 type="button"
+                aria-expanded={guidesOpen}
+                aria-haspopup="menu"
                 onClick={() => setGuidesOpen((v) => !v)}
                 className="inline-flex items-center gap-1 rounded-full px-2 xl:px-3 py-1.5 hover:text-[#0F2942] hover:bg-slate-50 shrink-0"
               >
@@ -279,6 +296,7 @@ export function PublicLayout({ children }) {
             type="button"
             className="lg:hidden rounded-xl p-2 text-slate-600 hover:bg-slate-100"
             onClick={() => setMobileOpen(!mobileOpen)}
+            aria-expanded={mobileOpen}
             aria-label="Toggle menu"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -289,6 +307,8 @@ export function PublicLayout({ children }) {
           <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-3">
             <form onSubmit={handleHeaderLocationSubmit}>
               <LocationAutocomplete
+                id="public-mobile-city-search"
+                ariaLabel="Select monitoring city"
                 mode="city"
                 value={locationPick}
                 onChange={setLocationPick}
@@ -371,7 +391,9 @@ export function PublicLayout({ children }) {
         )}
       </header>
 
-      <main className="flex-1">{children || <Outlet />}</main>
+      <main id="main-content" className="flex-1">
+        {children || <Outlet />}
+      </main>
 
       <footer className="border-t border-teal-900/20 bg-[#072B29] text-slate-300 mt-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
@@ -432,6 +454,7 @@ export function PublicLayout({ children }) {
 export function AuthLayout({ children }) {
   return (
     <div className="min-h-screen grid lg:grid-cols-2">
+      <SkipToContentLink />
       {/* Left Visual Split Panel */}
       <div className="hidden lg:flex relative overflow-hidden flex-col justify-between p-10 text-white">
         <img
@@ -472,9 +495,9 @@ export function AuthLayout({ children }) {
             Explore Public Live AQI →
           </Link>
         </div>
-        <div className="flex-1 flex items-center justify-center px-4 py-6">
+        <main id="main-content" className="flex-1 flex items-center justify-center px-4 py-6">
           <div className="w-full max-w-md">{children || <Outlet />}</div>
-        </div>
+        </main>
       </div>
     </div>
   );
@@ -483,6 +506,7 @@ export function AuthLayout({ children }) {
 export function CheckoutLayout({ children }) {
   return (
     <div className="min-h-screen flex flex-col">
+      <SkipToContentLink />
       <header className="border-b border-teal-100 bg-white/95 backdrop-blur">
         <div className="mx-auto max-w-6xl px-4 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
           <BrandLogo />
@@ -496,7 +520,9 @@ export function CheckoutLayout({ children }) {
           </div>
         </div>
       </header>
-      <main className="flex-1 mx-auto max-w-6xl w-full px-4 py-6 sm:py-8">{children || <Outlet />}</main>
+      <main id="main-content" className="flex-1 mx-auto max-w-6xl w-full px-4 py-6 sm:py-8">
+        {children || <Outlet />}
+      </main>
       <footer className="border-t border-teal-100 bg-white py-4 px-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-500">
         <Link to="/refund-policy" className="hover:text-teal-700">Refund Policy</Link>
         <Link to="/privacy-policy" className="hover:text-teal-700">Privacy Policy</Link>
@@ -520,6 +546,15 @@ function SidebarShell({
   const [quickSearch, setQuickSearch] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
 
   const initials = (user?.name || 'BW')
     .split(' ')
@@ -623,16 +658,27 @@ function SidebarShell({
 
   return (
     <div className="min-h-dvh lg:h-dvh lg:overflow-hidden flex">
+      <SkipToContentLink />
       <aside className={`hidden lg:flex lg:flex-col w-64 h-dvh shrink-0 bg-gradient-to-b ${sidebarGradient}`}>
         {navContent}
       </aside>
 
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex h-dvh">
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex h-dvh"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Workspace navigation"
+        >
           <div className={`w-72 max-w-[82vw] h-full flex flex-col bg-gradient-to-b ${sidebarGradient} shadow-2xl`}>
             {navContent}
           </div>
-          <div className="flex-1 bg-slate-900/50 backdrop-blur-[1px]" onClick={() => setDrawerOpen(false)} />
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            className="flex-1 bg-slate-900/50 backdrop-blur-[1px]"
+            onClick={() => setDrawerOpen(false)}
+          />
         </div>
       )}
 
@@ -643,6 +689,7 @@ function SidebarShell({
               type="button"
               onClick={() => setDrawerOpen(true)}
               className="lg:hidden rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 shrink-0"
+              aria-expanded={drawerOpen}
               aria-label="Open navigation"
             >
               <Menu className="h-5 w-5" />
@@ -663,6 +710,8 @@ function SidebarShell({
               className="hidden md:block w-44 lg:w-48"
             >
               <LocationAutocomplete
+                id="workspace-header-city-search"
+                ariaLabel="Jump to city air quality"
                 mode="city"
                 value={quickSearch}
                 onChange={setQuickSearch}
@@ -680,6 +729,7 @@ function SidebarShell({
               to="/dashboard/notifications"
               className="h-8 w-8 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:text-teal-700"
               title="Notifications"
+              aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
             </Link>
@@ -707,7 +757,7 @@ function SidebarShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto min-w-0">
+        <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto min-w-0">
           {children || <Outlet />}
         </main>
       </div>

@@ -326,18 +326,19 @@ export function CheckoutPage() {
             <div className="font-bold text-sm text-[#0F2942]">2. Billing details</div>
             <div className="grid sm:grid-cols-2 gap-4 text-sm">
               <div>
-                <label className="bw-label">Full name</label>
-                <input type="text" value={user?.name || ''} disabled className="bw-input bg-slate-50" />
+                <label htmlFor="checkout-full-name" className="bw-label">Full name</label>
+                <input id="checkout-full-name" type="text" value={user?.name || ''} disabled className="bw-input bg-slate-50" />
               </div>
               <div>
-                <label className="bw-label">Email address</label>
-                <input type="email" value={user?.email || ''} disabled className="bw-input bg-slate-50" />
+                <label htmlFor="checkout-email" className="bw-label">Email address</label>
+                <input id="checkout-email" type="email" value={user?.email || ''} disabled className="bw-input bg-slate-50" />
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-4 text-sm">
               <div>
-                <label className="bw-label">Mobile number (recommended for UPI)</label>
+                <label htmlFor="checkout-contact" className="bw-label">Mobile number (recommended for UPI)</label>
                 <input
+                  id="checkout-contact"
                   type="tel"
                   value={contact}
                   onChange={(e) => setContact(e.target.value)}
@@ -346,8 +347,9 @@ export function CheckoutPage() {
                 />
               </div>
               <div>
-                <label className="bw-label">Coupon code (optional — e.g. BREATHE20)</label>
+                <label htmlFor="checkout-coupon" className="bw-label">Coupon code (optional — e.g. BREATHE20)</label>
                 <input
+                  id="checkout-coupon"
                   type="text"
                   value={couponCode}
                   onChange={(e) => setCouponCode(e.target.value)}
@@ -397,8 +399,9 @@ export function CheckoutPage() {
 
             {paymentMethodPref === 'upi' && (
               <div className="rounded-xl border border-teal-100 bg-[#F4FBFB] p-3.5 space-y-2">
-                <label className="bw-label">UPI ID / VPA (optional prefill)</label>
+                <label htmlFor="checkout-upi-id" className="bw-label">UPI ID / VPA (optional prefill)</label>
                 <input
+                  id="checkout-upi-id"
                   type="text"
                   value={upiId}
                   onChange={(e) => setUpiId(e.target.value)}
@@ -607,10 +610,12 @@ export function PaymentPendingPage() {
   const { refreshAuth } = useAuth();
   const orderId = searchParams.get('order') || '';
   const [checking, setChecking] = useState(false);
+  const [pollError, setPollError] = useState('');
 
   const refreshStatus = async () => {
-    if (!orderId) return;
+    if (!orderId) return false;
     setChecking(true);
+    setPollError('');
     try {
       const res = await api.get(`/payments/status/${encodeURIComponent(orderId)}`);
       if (res.data.data?.order?.status === 'paid') {
@@ -622,6 +627,8 @@ export function PaymentPendingPage() {
         navigate(`/payment-failed?order=${encodeURIComponent(orderId)}`);
         return true;
       }
+    } catch (err) {
+      setPollError(getApiErrorMessage(err));
     } finally {
       setChecking(false);
     }
@@ -633,7 +640,7 @@ export function PaymentPendingPage() {
     let attempts = 0;
     const timer = setInterval(async () => {
       attempts += 1;
-      const done = await refreshStatus().catch(() => false);
+      const done = await refreshStatus();
       if (done || attempts >= 8) {
         clearInterval(timer);
       }
@@ -649,6 +656,7 @@ export function PaymentPendingPage() {
         Order Reference: <strong>{orderId || 'N/A'}</strong>. Pending orders are not marked as
         paid until gateway confirmation completes.
       </p>
+      <ErrorBanner message={pollError} onRetry={refreshStatus} />
       <div className="flex justify-center gap-3">
         <button type="button" onClick={refreshStatus} disabled={checking} className="bw-btn-primary text-xs">
           <RefreshCw className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />

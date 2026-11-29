@@ -28,7 +28,7 @@ router.post('/logout', authenticate, logout);
 router.get('/me', authenticate, getMe);
 router.post('/forgot-password', authLimiter, validateBody(forgotPasswordSchema), forgotPassword);
 router.post('/reset-password', authLimiter, validateBody(resetPasswordSchema), resetPassword);
-router.post('/verify-email', verifyEmail);
+router.post('/verify-email', authLimiter, verifyEmail);
 router.post('/change-password', authenticate, validateBody(changePasswordSchema), changePassword);
 
 export default router;

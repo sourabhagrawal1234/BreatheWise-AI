@@ -78,21 +78,39 @@ export function RegisterPage() {
       <ErrorBanner message={error} />
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
-          <label className="bw-label">Full Name</label>
-          <input {...register('name')} className="bw-input" placeholder="Aarav Sharma" />
-          {errors.name && <p className="text-xs text-rose-600 mt-1">{errors.name.message}</p>}
+          <label htmlFor="reg-name" className="bw-label">Full Name</label>
+          <input
+            id="reg-name"
+            {...register('name')}
+            aria-invalid={Boolean(errors.name)}
+            aria-describedby={errors.name ? 'reg-name-error' : undefined}
+            className="bw-input"
+            placeholder="Aarav Sharma"
+          />
+          {errors.name && <p id="reg-name-error" className="text-xs text-rose-600 mt-1">{errors.name.message}</p>}
         </div>
         <div>
-          <label className="bw-label">Email Address</label>
-          <input {...register('email')} type="email" className="bw-input" placeholder="you@example.com" />
-          {errors.email && <p className="text-xs text-rose-600 mt-1">{errors.email.message}</p>}
+          <label htmlFor="reg-email" className="bw-label">Email Address</label>
+          <input
+            id="reg-email"
+            {...register('email')}
+            type="email"
+            aria-invalid={Boolean(errors.email)}
+            aria-describedby={errors.email ? 'reg-email-error' : undefined}
+            className="bw-input"
+            placeholder="you@example.com"
+          />
+          {errors.email && <p id="reg-email-error" className="text-xs text-rose-600 mt-1">{errors.email.message}</p>}
         </div>
         <div>
-          <label className="bw-label">Password</label>
+          <label htmlFor="reg-password" className="bw-label">Password</label>
           <div className="relative">
             <input
+              id="reg-password"
               {...register('password')}
               type={showPwd ? 'text' : 'password'}
+              aria-invalid={Boolean(errors.password)}
+              aria-describedby={errors.password ? 'reg-password-error' : undefined}
               className="bw-input pr-10"
               placeholder="Create a strong password"
             />
@@ -119,18 +137,21 @@ export function RegisterPage() {
               </span>
             ))}
           </div>
-          {errors.password && <p className="text-xs text-rose-600 mt-1">{errors.password.message}</p>}
+          {errors.password && <p id="reg-password-error" className="text-xs text-rose-600 mt-1">{errors.password.message}</p>}
         </div>
         <div>
-          <label className="bw-label">Confirm Password</label>
+          <label htmlFor="reg-confirm-password" className="bw-label">Confirm Password</label>
           <input
+            id="reg-confirm-password"
             {...register('confirmPassword')}
             type={showPwd ? 'text' : 'password'}
+            aria-invalid={Boolean(errors.confirmPassword)}
+            aria-describedby={errors.confirmPassword ? 'reg-confirm-error' : undefined}
             className="bw-input"
             placeholder="Re-enter password"
           />
           {errors.confirmPassword && (
-            <p className="text-xs text-rose-600 mt-1">{errors.confirmPassword.message}</p>
+            <p id="reg-confirm-error" className="text-xs text-rose-600 mt-1">{errors.confirmPassword.message}</p>
           )}
         </div>
         <label className="flex items-start gap-2 text-xs text-slate-600">
@@ -204,8 +225,9 @@ export function LoginPage() {
       <ErrorBanner message={error} />
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="bw-label">Email</label>
+          <label htmlFor="login-email" className="bw-label">Email</label>
           <input
+            id="login-email"
             type="email"
             required
             value={email}
@@ -215,9 +237,10 @@ export function LoginPage() {
           />
         </div>
         <div>
-          <label className="bw-label">Password</label>
+          <label htmlFor="login-password" className="bw-label">Password</label>
           <div className="relative">
             <input
+              id="login-password"
               type={showPwd ? 'text' : 'password'}
               required
               value={password}
@@ -356,8 +379,9 @@ export function ResetPasswordPage() {
       <ErrorBanner message={error} />
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="bw-label">New Password</label>
+          <label htmlFor="reset-password" className="bw-label">New Password</label>
           <input
+            id="reset-password"
             type="password"
             required
             value={password}
@@ -367,8 +391,9 @@ export function ResetPasswordPage() {
           />
         </div>
         <div>
-          <label className="bw-label">Confirm New Password</label>
+          <label htmlFor="reset-confirm-password" className="bw-label">Confirm New Password</label>
           <input
+            id="reset-confirm-password"
             type="password"
             required
             value={confirmPassword}

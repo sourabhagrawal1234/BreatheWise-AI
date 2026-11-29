@@ -743,8 +743,9 @@ export function PersonalizedAiAndLifestyleHub({ city, entry }) {
             <form onSubmit={runImpactCalc} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="bw-label">Km / trip</label>
+                  <label htmlFor="panel-impact-distance" className="bw-label">Km / trip</label>
                   <input
+                    id="panel-impact-distance"
                     type="number"
                     min={1}
                     value={impactForm.distanceKm}
@@ -753,8 +754,9 @@ export function PersonalizedAiAndLifestyleHub({ city, entry }) {
                   />
                 </div>
                 <div>
-                  <label className="bw-label">Current</label>
+                  <label htmlFor="panel-impact-current" className="bw-label">Current</label>
                   <select
+                    id="panel-impact-current"
                     value={impactForm.currentMode}
                     onChange={(e) => setImpactForm({ ...impactForm, currentMode: e.target.value })}
                     className="bw-input py-1.5 text-xs"
@@ -765,8 +767,9 @@ export function PersonalizedAiAndLifestyleHub({ city, entry }) {
                   </select>
                 </div>
                 <div>
-                  <label className="bw-label">Switch To</label>
+                  <label htmlFor="panel-impact-alternative" className="bw-label">Switch To</label>
                   <select
+                    id="panel-impact-alternative"
                     value={impactForm.alternativeMode}
                     onChange={(e) => setImpactForm({ ...impactForm, alternativeMode: e.target.value })}
                     className="bw-input py-1.5 text-xs"

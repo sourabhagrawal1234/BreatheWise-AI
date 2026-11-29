@@ -47,6 +47,7 @@ export function StaffDashboardPage() {
       </div>
 
       <PortalWelcomeBanner
+        headingAs="h2"
         variant="staff"
         eyebrow="OPERATIONS OVERVIEW"
         title="Good day, Operations Team"
@@ -516,15 +517,15 @@ export function StaffProfilePage() {
       <ErrorBanner message={error} />
       <form onSubmit={save} className="bw-card-accent p-6 space-y-4">
         <div>
-          <label className="bw-label">Name</label>
-          <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="bw-input" />
+          <label htmlFor="staff-profile-name" className="bw-label">Name</label>
+          <input id="staff-profile-name" type="text" value={name} onChange={(e) => setName(e.target.value)} className="bw-input" />
         </div>
         <div>
-          <label className="bw-label">Email</label>
-          <input type="email" value={user?.email || ''} disabled className="bw-input bg-slate-50" />
+          <label htmlFor="staff-profile-email" className="bw-label">Email</label>
+          <input id="staff-profile-email" type="email" value={user?.email || ''} disabled className="bw-input bg-slate-50" />
         </div>
         <div>
-          <label className="bw-label">Assigned Permissions</label>
+          <div className="bw-label">Assigned Permissions</div>
           <div className="text-xs text-slate-600">{(user?.permissions || []).join(', ') || 'Standard staff permissions'}</div>
         </div>
         <button type="submit" className="bw-btn-primary">

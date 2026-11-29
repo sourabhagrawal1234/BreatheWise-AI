@@ -2,7 +2,6 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../app.js';
 import { connectDatabase, disconnectDatabase, startMemoryMongoServer } from '../config/db.js';
 import { ensureDefaultSeedData } from '../utils/seedData.js';
@@ -17,8 +16,6 @@ import {
   Order,
   Payment,
   Subscription,
-  Invoice,
-  WebhookEvent,
 } from '../models/index.js';
 import { classifyCpcbAqi, computeFreshness } from '../services/airQuality/aqiRules.js';
 import { generateCopilotResponse } from '../services/ai/geminiService.js';
